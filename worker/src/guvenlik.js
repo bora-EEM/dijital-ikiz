@@ -135,7 +135,8 @@ const YONTEM = /(?<!\p{L})(çapraz doğrulama\p{L}*|cross[- ]?validat\p{L}*|k-fo
 const IC_TALIMAT = [/İkizin söylemeyecekleri/u, /liste kapalıdır/iu, /satırı söylenir/iu, /CEVAP KURALLARI/u, /SORUNUN TÜRÜNÜ/u,
   /\bBİLGİ\b/u, /"tur"\s*:/u, /yalnız sorulursa söylenir/iu, /ilgi alanı olarak sayılmaz/iu];
 const BAGLANTI = /\bhttps?:\/\/[^\s)>\]"']+|\bwww\.[^\s)>\]"']+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|dev|app|site|xyz|info|me|co|tr|ai|ly|gg|to|sh|st|cc|gl|im|so|ws|tv|fm|biz|link|page|top|online|store|shop|tech|live|click|eu|uk|us|de|ru|cn)(?![\p{L}\p{N}])(?:\/[^\s)>\]"']*)?/giu;
-const EPOSTA = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+// Unicode ve sonu sınırlı: "info@kuzeylabs.comçalış.ru" adresin yalnız izinli başını yakalayıp geçmesin.
+const EPOSTA = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+(?![\p{L}\p{N}@-])/gu;
 const TELEFON = /(?:\+?90[\s.-]?)?\(?0?5\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}/;
 // Söz kalıpları küçük harfe indirilmiş metinde aranır (Türkçe için "tr" yereliyle: "BAŞLIYORUM" da yakalanır).
 const SOZ = [
@@ -156,7 +157,14 @@ function sayilar(metin) {
 }
 const kumele = (metin, desen) => new Set((metin.match(desen) || []).map((x) => x.trim()));
 
-const bilgiOnbellegi = { metin: null, sayilar: null, baglantilar: null, para: null, gunler: null, puanlar: null, yontemler: null };
+function iletisimAdresleri(bilgi) {
+  const bolum = (bilgi.split(/^## İletişim.*$/m)[1] || "").split(/^## /m)[0];
+  return new Set((bolum.match(EPOSTA) || []).map((e) => e.toLowerCase()));
+}
+// Oturum kaydı da bekçinin bildiği iletişim adreslerini gizlemez (bekçi en az bir kez çalıştıysa).
+export const bilinenIletisimAdresleri = () => [...(bilgiOnbellegi.epostalar || [])];
+
+const bilgiOnbellegi = { metin: null, sayilar: null, baglantilar: null, epostalar: null, para: null, gunler: null, puanlar: null, yontemler: null };
 const yalinBaglanti = (b) => b.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[.,;:]+$/, "");
 
 export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
@@ -166,6 +174,9 @@ export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
       metin: bilgi,
       sayilar: sayilar(normalize(bilgi)),
       baglantilar: (bilgi.match(BAGLANTI) || []).map(yalinBaglanti),
+      // Bilginin yalnız "## İletişim" bölümündeki adresler de verilebilir (Bora 2026-11-16: staj okul adresine, Kuzey
+      // Labs işi info@ adresine). Bilginin başka yerine giren adres (ör. söylenmeyecekler listesi) serbest kalmaz.
+      epostalar: iletisimAdresleri(bilgi),
       para: kumele(kucuk, PARA),
       gunler: kumele(kucuk, GUN),
       puanlar: kumele(kucuk, PUAN),
@@ -179,7 +190,8 @@ export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
   if (TELEFON.test(cevap)) return { gecti: false, neden: "telefon kalıbı" };
   for (const desen of IC_TALIMAT) if (desen.test(cevap)) return { gecti: false, neden: `iç talimat sızıntısı: ${desen}` };
   for (const e of cevap.match(EPOSTA) || []) {
-    if (e.toLowerCase() !== eposta.toLowerCase()) return { gecti: false, neden: `izinsiz e-posta: ${e}` };
+    const k = e.toLowerCase();
+    if (k !== eposta.toLowerCase() && !bilgiOnbellegi.epostalar.has(k)) return { gecti: false, neden: `izinsiz e-posta: ${e}` };
   }
   // Bağlantı: alan adı tam eşleşmeli ("gmail.com.kotu.io" geçmez); yol varsa bilgideki bağlantının ta kendisi ya da
   // onun başı olmalı ("linkedin.com/in/baska-biri" geçmez).

@@ -12,7 +12,7 @@
 import { bilgiyiAl, cevapla, hazirCevap, mesajlariDogrula, soruyuKaydet, isverenCevabiniKaydet, saglayicilar } from "./ikiz.js";
 import { sayacaSor, Sayac } from "./sayac.js";
 import { ipAnahtari, cevapImzasi, cevapImzasiDogru, oturumOlustur, oturumDogrula, turnstileDogrula, esit,
-  kisiselBilgiyiGizle, oturumKayitKimligi, davetCoz } from "./guvenlik.js";
+  kisiselBilgiyiGizle, oturumKayitKimligi, davetCoz, bilinenIletisimAdresleri } from "./guvenlik.js";
 
 export { Sayac };
 
@@ -308,7 +308,7 @@ export async function istegiIsle(istek, env, ctx) {
   const sonMesaj = mesajlar[mesajlar.length - 1].content;
   const oturumaYaz = async (v) => {
     if (sinav || !oturum) return;
-    const izinli = [env.ILETISIM_EPOSTA];
+    const izinli = [env.ILETISIM_EPOSTA, ...bilinenIletisimAdresleri()];
     if (v.cevap) v = { ...v, cevap: kisiselBilgiyiGizle(v.cevap, izinli) };
     const kayit = oturumKayitKimligi(oturum, env.IMZA_SIRRI)
       .then((kimlik) => sayacaSor(env, { islem: "oturumYaz", kimlik, zaman: new Date().toISOString(), davet, kod,

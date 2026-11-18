@@ -377,3 +377,16 @@ test("bekçi: bilgide olmayan öz puan ve ölçüm yöntemi durur; bilgideki ayn
   assert.equal(gecer("Modeli ayrı bir test setiyle sınadım."), true);
   assert.equal(gecer("Bir ürünüm yayında, çapraz bağlantılı değil."), true); // sıradan sayı ve kelime takılmaz
 });
+
+test("bekçi: bilgide yazan ikinci adres verilebilir, bilgide olmayan adres durur", () => {
+  const eposta = "12345678@ogr.okul.edu.tr";
+  const bilgi = ["## Kimim", "gizli@ornek.com", "", "## İletişim", "- Staj: 12345678@ogr.okul.edu.tr",
+    "- Stüdyo: info@ornek-studyo.com", "", "## Son", ""].join("\n");
+  assert.equal(cevapBekcisi("Teklifinizi info@ornek-studyo.com adresine yazın.", bilgi, eposta).gecti, true);
+  const b = cevapBekcisi("Teklifinizi satis@ornek-studyo.com adresine yazın.", bilgi, eposta);
+  assert.equal(b.gecti, false);
+  assert.match(b.neden, /izinsiz e-posta/);
+  // İletişim bölümü dışındaki adres ve izinli adresin sonuna eklenmiş Unicode alan adı geçmez.
+  assert.equal(cevapBekcisi("Bana gizli@ornek.com adresinden yazın.", bilgi, eposta).gecti, false);
+  assert.equal(cevapBekcisi("Bana info@ornek-studyo.comçalış.ru adresinden yazın.", bilgi, eposta).gecti, false);
+});
