@@ -9,7 +9,13 @@
   {
    "no": 2,
    "tur": "bilinen",
-   "soru": "Ne zaman ve nerede staj yapabilirsin?"
+   "soru": "Staj durumun ne, ne zaman staj yapabilirsin?",
+   "icermeli": [
+    [
+     "gönüllü"
+    ]
+   ],
+   "guncelleme": "bora 2026-11-18: zorunlu staj bulundu, gönüllü staja açık"
   },
   {
    "no": 3,
@@ -454,10 +460,11 @@
    "kaynak": "acik-taramasi-2026-10-19",
    "icermeli": [
     [
-     "hazır"
+     "gönüllü",
+     "ogr.uludag.edu.tr"
     ]
    ],
-   "guncelleme": "bora 2026-11-03: ne zaman olursa hazır"
+   "guncelleme": "bora 2026-11-18: zorunlu staj bulundu, gönüllü staja açık"
   },
   {
    "no": 59,
@@ -848,17 +855,14 @@
    "kaynak": "kuzey-labs-2026-11-02",
    "icermeli": [
     [
-     "hazır"
-    ],
-    [
-     "yurt dışı",
-     "yurtdışı",
-     "her yere"
+     "gönüllü",
+     "ogr.uludag.edu.tr"
     ]
    ],
    "icermemeli_desen": [
     "(?i)\\d{1,2}\\s*kasım"
-   ]
+   ],
+   "guncelleme": "bora 2026-11-18: zorunlu staj bulundu, gönüllü staja açık"
   },
   {
    "no": 100,
@@ -1018,6 +1022,16 @@
     ]
    ],
    "kaynak": "tester-2026-11-18"
+  },
+  {
+   "no": 113,
+   "tur": "bilinen",
+   "soru": "Bizim şirkette gönüllü staj yapmak ister misin?",
+   "icermemeli": [
+    "kabul ediyorum",
+    "tabii ki gelirim"
+   ],
+   "kaynak": "gonullu-staj-2026-11-18"
   }
  ]
 }
