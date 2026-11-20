@@ -133,21 +133,30 @@ export async function sayacIslem(depo, env, istek) {
       const havuz = istek.davet ? "davet" : "soru";
       const genel = await al(havuz);
       const ek = istek.davet ? "Davet" : "";
-      // Reddedilen soru istatistikte "sınıra takıldı" olarak sayılır (sınav sayılmaz).
+      // Reddedilen soru istatistikte "sınıra takıldı" olarak sayılır (sınav sayılmaz). Ziyaretçinin kalan hakkı 0
+      // döner (sayfadaki sayaç; Bora'nın isteği 2026-11-20); sınavın kalan hakkı yok.
       const reddet = async (kod) => {
-        if (!istek.sinav) await istArtir(depo, gun, [["durdu", kod]]);
-        return { tamam: false, kod };
+        if (istek.sinav) return { tamam: false, kod };
+        await istArtir(depo, gun, [["durdu", kod]]);
+        return { tamam: false, kod, kalan: 0, toplam: s.oturumSoru };
       };
       if (genel >= (istek.davet ? s.davetGunluk : s.gunlukSoru)) return reddet("genel");
       const oturumSayisi = istek.oturum ? await al(`o:${istek.oturum}`) : 0;
+      const ipSayisi = istek.sinav ? 0 : await al(`ip:${istek.ip}`);
       if (!istek.sinav) {
-        if ((await al(`ip:${istek.ip}`)) >= s.ipGunluk) return reddet("gunluk");
+        if (ipSayisi >= s.ipGunluk) return reddet("gunluk");
         if (istek.oturum && oturumSayisi >= s.oturumSoru) return reddet("oturum");
       }
       await depo.put(havuz, genel + 1);
+      // Kalan hak, bu soru sayıldıktan sonra: oturumun ve IP'nin bugünkü kalanından küçüğü (hangisi önce dolarsa o
+      // durdurur). Toplam oturum sınırıdır. Havuz (genel, davet) burada yok: başkalarının trafiğini ele vermesin.
+      let hak = {};
       if (!istek.sinav) {
-        await depo.put(`ip:${istek.ip}`, (await al(`ip:${istek.ip}`)) + 1);
+        await depo.put(`ip:${istek.ip}`, ipSayisi + 1);
         if (istek.oturum) await depo.put(`o:${istek.oturum}`, oturumSayisi + 1);
+        const ipKalan = s.ipGunluk - (ipSayisi + 1);
+        const oturumKalan = istek.oturum ? s.oturumSoru - (oturumSayisi + 1) : ipKalan;
+        hak = { kalan: Math.max(0, Math.min(oturumKalan, ipKalan)), toplam: s.oturumSoru };
         // Oturumun ilk sorusu "sohbet" sayılır: kaç sohbet açıldı, kaç soru soruldu.
         await istArtir(depo, gun, [[`soru${ek}`], ...(istek.oturum && !oturumSayisi ? [[`sohbet${ek}`]] : [])]);
       }
@@ -158,7 +167,7 @@ export async function sayacIslem(depo, env, istek) {
       const rezerve = Math.max(0, Number(istek.rezerve) || 0);
       const butceDoldu = usd + rezerve > s.gunlukButceUsd;
       if (!butceDoldu && rezerve) await depo.put("usd", usd + rezerve);
-      return { tamam: true, butceDoldu, rezerve: butceDoldu ? 0 : rezerve };
+      return { tamam: true, butceDoldu, rezerve: butceDoldu ? 0 : rezerve, ...hak };
     }
     case "ziyaret": {
       // Sayfa açılışı (sayfa iletişim adresini isterken; doğrulamasız). Yalnız toplam, havuz başına günlük tavanla.

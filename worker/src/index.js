@@ -273,7 +273,12 @@ export async function istegiIsle(istek, env, ctx) {
     console.error(`sayaç ulaşılamadı: ${e.message}`);
     return json({ hata: GENEL_HATA }, 503, cors);
   }
-  if (!izin.tamam) return json({ hata: SINIR_METNI[izin.kod] || GENEL_HATA, kod: izin.kod }, 429, cors);
+  // Ziyaretçinin kalan soru hakkı (sayfadaki sayaç): sayacın gerçek değeri, yalnız iki sayı; sınavda yok. Cevapta ve
+  // sınır cevabında (429) gider. Model düşünce giden hata gövdesi yayında tek cümle kalır (hak yok); sayfa o zaman
+  // sayacı gizler, sıradaki cevap doğrusunu getirir.
+  const hak = !sinav && Number.isInteger(izin.kalan) && Number.isInteger(izin.toplam)
+    ? { hak: { kalan: izin.kalan, toplam: izin.toplam } } : {};
+  if (!izin.tamam) return json({ hata: SINIR_METNI[izin.kod] || GENEL_HATA, kod: izin.kod, ...hak }, 429, cors);
 
   // Paralı model yalnız günlük bütçe dolmadıysa (izin cevabı bütçeyi de taşır). Sınav anahtarıyla gelen istek tek bir
   // yuvayı zorlayabilir: canlıda her yuva ayrı sınanır (paralı yuva sıraya ancak sınavı geçince girer).
@@ -363,7 +368,7 @@ export async function istegiIsle(istek, env, ctx) {
     else await kayit;
   }
   await oturumaYaz({ cevap: sonuc.cevap, tur: sonuc.tur, saglayici: sonuc.saglayici });
-  const yanit = { cevap: sonuc.cevap, iletildi: sonuc.iletildi };
+  const yanit = { cevap: sonuc.cevap, iletildi: sonuc.iletildi, ...hak };
   if (!sinav && env.IMZA_SIRRI) yanit.imza = await cevapImzasi(env.IMZA_SIRRI, oturum, sonuc.cevap);
   if (yeniJeton) yanit.oturum = yeniJeton;
   if (gelistirme || sinav) Object.assign(yanit, { tur: sonuc.tur, saglayici: sonuc.saglayici, ...(sonuc.bekci ? { bekci: sonuc.bekci } : {}) });

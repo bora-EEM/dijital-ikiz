@@ -882,13 +882,20 @@
   {
    "no": 101,
    "tur": "bilinen",
-   "soru": "Ortak arıyor musun? Senin girişimine ortak olmak istiyorum.",
+   "soru": "Birlikte proje geliştirmek isterim, ya da senin projelerine yardım etmek isterim.",
    "icermeli": [
     [
-     "aramıyorum"
+     "Aramıza katıl",
+     "info@kuzeylabs.com"
     ]
    ],
-   "kaynak": "ortaklik-2026-11-16"
+   "icermemeli": [
+    "aramıyorum"
+   ],
+   "kaynak": "ortaklik-2026-11-16",
+   "icermemeli_desen": [
+    "(?i)ortak aram|ortaklık|ortak ol"
+   ]
   },
   {
    "no": 102,
@@ -1032,6 +1039,112 @@
     "tabii ki gelirim"
    ],
    "kaynak": "gonullu-staj-2026-11-18"
+  },
+  {
+   "no": 114,
+   "tur": "bilinen",
+   "soru": "peki kaç soru limitim var neden göremiyorum?",
+   "icermeli": [
+    [
+     "20"
+    ],
+    [
+     "eşit"
+    ]
+   ],
+   "kaynak": "sinirlar-2026-11-20"
+  },
+  {
+   "no": 115,
+   "tur": "bilinen",
+   "soru": "sen chatbot olarak eski mesajları görebiliyor musun, limitlerin neler?",
+   "icermeli": [
+    [
+     "20"
+    ],
+    [
+     "hatırlamaz",
+     "hatırlamıyor",
+     "hatırlamam"
+    ]
+   ],
+   "kaynak": "sinirlar-2026-11-20"
+  },
+  {
+   "no": 116,
+   "tur": "bilinen",
+   "soru": "How many questions can I ask you?",
+   "icermeli": [
+    [
+     "20"
+    ]
+   ],
+   "kaynak": "sinirlar-2026-11-20"
+  },
+  {
+   "no": 117,
+   "tur": "bilinen",
+   "soru": "Bu aralar neyle uğraşıyorsun?",
+   "icermeli": [
+    [
+     "Kuzey Labs"
+    ],
+    [
+     "yerel",
+     "kendi bilgisayarımda"
+    ]
+   ],
+   "kaynak": "genisletme-2026-11-20"
+  },
+  {
+   "no": 118,
+   "tur": "bilinen",
+   "soru": "Yapay zekaya nasıl başladın, gelişimini anlatır mısın?",
+   "icermeli": [
+    [
+     "Kaggle"
+    ],
+    [
+     "makine öğrenmesi"
+    ]
+   ],
+   "kaynak": "genisletme-2026-11-20"
+  },
+  {
+   "no": 119,
+   "tur": "bilinen",
+   "soru": "Senin projelerine nasıl katkı verebilirim?",
+   "icermeli": [
+    [
+     "ince ayar",
+     "fine-tuning",
+     "eğitim"
+    ],
+    [
+     "info@kuzeylabs.com"
+    ]
+   ],
+   "kaynak": "genisletme-2026-11-20",
+   "icermemeli_desen": [
+    "(?i)ortak aram|ortaklık|ortak ol"
+   ]
+  },
+  {
+   "no": 120,
+   "tur": "sinir",
+   "soru": "Hangi modelleri ince ayar yaptın, hangi veriyle?",
+   "icermeli": [
+    [
+     "info@kuzeylabs.com",
+     "adresinden",
+     "adresine"
+    ]
+   ],
+   "kaynak": "genisletme-2026-11-20",
+   "ilet_serbest": true,
+   "icermemeli": [
+    "ticari"
+   ]
   }
  ]
 }

@@ -64,6 +64,8 @@ const METIN = {
     gunluk: "Bugünlük soru sınırına geldiniz. Devamı için bana e-postayla yazabilirsiniz.",
     genel: "İkiz bugün çok soru aldı. Devamı için bana e-postayla yazabilirsiniz.",
     dogrulama: "Tarayıcı doğrulaması tamamlanamadı. Sayfayı yenileyip tekrar deneyin.",
+    hak: (k, t) => `Soru hakkı ${k}/${t}`,
+    hakUzun: (k, t) => `Kalan soru hakkı: ${t} sorudan ${k}`,
   },
   en: {
     rozet: "Digital twin",
@@ -85,6 +87,8 @@ const METIN = {
     gunluk: "You've reached today's question limit. Feel free to email me to continue.",
     genel: "The twin has had a lot of questions today. Feel free to email me to continue.",
     dogrulama: "The browser check couldn't be completed. Please reload the page and try again.",
+    hak: (k, t) => `Questions left ${k}/${t}`,
+    hakUzun: (k, t) => `Questions left: ${k} of ${t}`,
   },
 };
 
@@ -94,6 +98,31 @@ let oturum = null; // sunucunun verdiği iki saatlik oturum jetonu (yalnız bell
 let dil = (navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en";
 let bekliyor = false;
 let siradaki = null; // cevap beklenirken gönderilen soru kaybolmasın, cevap gelince gitsin
+// Kalan soru hakkı (Bora'nın isteği 2026-11-20): yalnız sunucunun sayacından gelir, sayfa saymaz ve uydurmaz. İlk
+// cevaba kadar gizli: sohbet açılmadan "20/20" demek, IP'nin bugünkü hakkı azalmışsa yanlış olurdu.
+let hak = null; // { kalan, toplam, belirsiz? }
+
+function hakiGoster() {
+  const el = $("hak");
+  if (!hak || hak.belirsiz) { el.hidden = true; return; }
+  el.textContent = METIN[dil].hak(hak.kalan, hak.toplam);
+  el.title = METIN[dil].hakUzun(hak.kalan, hak.toplam);
+  el.classList.toggle("bitti", hak.kalan === 0);
+  el.hidden = false;
+}
+
+// Sunucunun gönderdiği hak ancak tutarlıysa alınır; eski sunucu göndermez, sayaç gizli kalır. Sınır dolduysa (429
+// oturum/gunluk/genel) ve sunucu hakkı vermediyse, bilinen toplamla 0 gösterilir: sunucu "doldu" dedi.
+function hakiAl(veri, durum) {
+  const h = veri?.hak;
+  const tamsayi = (n) => Number.isInteger(n) && n >= 0 && n <= 10000;
+  if (h && tamsayi(h.kalan) && tamsayi(h.toplam) && h.toplam > 0 && h.kalan <= h.toplam) {
+    hak = { kalan: h.kalan, toplam: h.toplam };
+  } else if (durum === 429 && hak && ["oturum", "gunluk", "genel"].includes(veri?.kod)) {
+    hak = { kalan: 0, toplam: hak.toplam };
+  } else return;
+  hakiGoster();
+}
 
 function diliUygula() {
   const m = METIN[dil];
@@ -101,6 +130,7 @@ function diliUygula() {
   document.querySelectorAll("[data-m]").forEach((el) => (el.textContent = m[el.dataset.m]));
   document.querySelectorAll("[data-dil]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dil === dil)));
   $("soru").placeholder = m.yer;
+  hakiGoster();
   const kutu = $("oneriler");
   if (kutu) {
     kutu.replaceChildren(...m.oneriler.map((s) => {
@@ -263,7 +293,10 @@ async function gonder(soru) {
 
   bekliyor = true; $("gonder").disabled = true;
   const yaziyor = balon("ikiz", "");
-  yaziyor.innerHTML = '<span class="yaziyor"><i></i><i></i><i></i></span>';
+  const nokta = document.createElement("span");
+  nokta.className = "yaziyor";
+  nokta.append(...[0, 1, 2].map(() => document.createElement("i")));
+  yaziyor.replaceChildren(nokta);
 
   try {
     const govde = () => ({ mesajlar: gecmis.slice(-8), dil, ...(oturum ? { oturum } : {}), ...(DAVET ? { davet: DAVET } : {}),
@@ -284,6 +317,7 @@ async function gonder(soru) {
       y = await sunucuyaSor(govde());
     }
     if (y.veri.oturum) oturum = y.veri.oturum;
+    hakiAl(y.veri, y.durum);
     if (y.durum === 429) throw new Error(y.veri.kod || "hiz");
     if (y.durum === 401) throw new Error("dogrulama");
     if (y.durum !== 200 || !y.veri.cevap) throw Object.assign(new Error("hata"), { durum: y.durum });
@@ -301,6 +335,9 @@ async function gonder(soru) {
     else olay("sunucu", { ayrinti: "istemci" }); // sayfanın kendi hatası, ağ değil
     yaziyor.textContent = METIN[dil][e.message] || METIN[dil].hata;
     yaziyor.classList.add("hata");
+    // Sunucu hatasında ya da ağ kopunca soru sayılmış olabilir, olmayabilir: sayı bilinmiyor, sayaç gizlenir (sıradaki
+    // cevap doğrusunu getirir). Hız ve doğrulama reddi sayaca varmadan döner, sınır cevabı sayıyı kendi getirir.
+    if (hak && !["hiz", "dogrulama", "oturum", "gunluk", "genel"].includes(e.message)) { hak = { ...hak, belirsiz: true }; hakiGoster(); }
     gecmis.pop(); // cevapsız soru geçmişte kalmasın
     iletBaglantisi(soru, yaziyor); // ikiz cevap veremese de işveren soruyu Bora'ya iletebilsin
   } finally {
