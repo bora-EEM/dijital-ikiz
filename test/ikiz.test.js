@@ -517,9 +517,14 @@ test("dört yuvalı sıra: aynı modelin paralı yuvası yalnız kota (429) dü�
     // Boş cevap, yeniden denemede kota (429): şimdi aynı model paralı anahtarla denenir.
     s = await kos([bos(), new Response("kota", { status: 429 }), dolu()]);
     assert.equal(s.saglayici, "gemini-ucretli:gemini-3.5-flash-lite");
-    // Ücretsiz yuva geçersiz JSON döndürdü: model aksıyor, paralı Flash-Lite atlanır.
-    s = await kos([() => new Response(JSON.stringify({ choices: [{ message: { content: "düz metin" } }] }), { status: 200 }), dolu()]);
+    // Ücretsiz yuva geçersiz JSON döndürdü: "yalnız JSON" notuyla ona bir kez daha sorulur (2026-11-21).
+    const duz = () => new Response(JSON.stringify({ choices: [{ message: { content: "düz metin" } }] }), { status: 200 });
+    s = await kos([duz, dolu()]);
+    assert.equal(s.saglayici, "gemini:gemini-3.5-flash-lite");
+    // İkincisi de düz metin: model aksıyor, paralı Flash-Lite atlanır.
+    s = await kos([duz, duz, dolu()]);
     assert.equal(s.saglayici, "gemini-ucretli:gemini-3.8-flash");
+    assert.deepEqual(giden, ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash:paralı"]);
     // Paralı yuva 'birkaç saniye sonra' dese de ikinci kez çağrılmaz.
     env.AI = undefined;
     s = await kos([new Response("kota", { status: 429 }), new Response("kota", { status: 429, headers: { "retry-after": "2" } }),

@@ -268,12 +268,13 @@ export async function istegiIsle(istek, env, ctx) {
       .reduce((t, s) => t + (14_000 * s.ucretli.girdi + 2_000 * s.ucretli.cikti) / 1e6, 0);
     // Davet kodları sunucunun gizli ayarında (DAVET_ANAHTARI, DAVET_KODLARI); açık depoda değil, yalnız bağlantıda.
     ({ davet, kod } = davetCoz(env, govde?.davet));
-    izin = await sayacaSor(env, { islem: "izin", ip: ipKey, oturum, sinav, rezerve, davet });
+    // Kod başına sayaç (DAVET_KOD_GUNLUK) ve davetli IP sınırı (IP_GUNLUK_DAVET) yalnız burada doğrulanmış kodla açılır.
+    izin = await sayacaSor(env, { islem: "izin", ip: ipKey, oturum, sinav, rezerve, davet, davetKodu: kod });
   } catch (e) {
     console.error(`sayaç ulaşılamadı: ${e.message}`);
     return json({ hata: GENEL_HATA }, 503, cors);
   }
-  // Ziyaretçinin kalan soru hakkı (sayfadaki sayaç): sayacın gerçek değeri, yalnız iki sayı; sınavda yok. Cevapta ve
+  // Ziyaretçinin kalan soru hakkı (sayfadaki sayaç): oturumun gerçek kalanı, yalnız iki sayı; sınavda yok. Cevapta ve
   // sınır cevabında (429) gider. Model düşünce giden hata gövdesi yayında tek cümle kalır (hak yok); sayfa o zaman
   // sayacı gizler, sıradaki cevap doğrusunu getirir.
   const hak = !sinav && Number.isInteger(izin.kalan) && Number.isInteger(izin.toplam)

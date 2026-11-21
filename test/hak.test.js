@@ -1,12 +1,12 @@
 // Kalan soru hakkı (sayfadaki "18/20" sayacı, Bora'nın isteği 2026-11-20): sayı sunucunun gerçek sayacından gelir.
-// kalan = min(oturumun kalan hakkı, IP'nin bugünkü kalan hakkı), toplam = oturum sınırı; sınır dolunca 0; davetli de
-// aynı kuralla; sınavda yok; cevapta yalnız iki sayı gider (IP ya da iç bilgi yok).
+// kalan = yalnız oturumun (sohbetin) kalan hakkı (Bora'nın kararı 2026-11-21: IP'nin kalanı aynı ağın yoğunluğunu ele
+// veriyordu), toplam = oturum sınırı; sınır dolunca 0; davetli de aynı kuralla; sınavda yok; cevapta yalnız iki sayı.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sayacIslem, bellekDeposu } from "../worker/src/sayac.js";
 import { istegiIsle } from "../worker/src/index.js";
 
-test("sayaç: kalan hak oturumla IP'nin küçüğü, toplam oturum sınırı; ret 0 döner; davetli aynı kural; sınavda yok", async () => {
+test("sayaç: kalan hak yalnız oturumun kalanı, toplam oturum sınırı; ret 0 döner; davetli aynı kural; sınavda yok", async () => {
   const depo = bellekDeposu();
   const env = { OTURUM_SORU: "3", IP_GUNLUK: "5" };
   const izin = (ip, oturum, ek = {}) => sayacIslem(depo, env, { islem: "izin", ip, oturum, ...ek });
@@ -18,9 +18,10 @@ test("sayaç: kalan hak oturumla IP'nin küçüğü, toplam oturum sınırı; re
   const oturumDolu = await izin("a", "o1");
   assert.equal(oturumDolu.kod, "oturum");
   assert.deepEqual(hak(oturumDolu), { kalan: 0, toplam: 3 });
-  // Yeni oturum aynı IP'den: oturumun 2 hakkı kalırdı ama IP'nin bugün 1 hakkı kaldı (5 - 4).
-  assert.deepEqual(hak(await izin("a", "o2")), { kalan: 1, toplam: 3 });
-  assert.deepEqual(hak(await izin("a", "o2")), { kalan: 0, toplam: 3 });
+  // Yeni oturum aynı IP'den: IP'nin bugün 1 hakkı kaldı (5 - 4) ama sayfa oturumun kalanını görür (IP'den bağımsız).
+  assert.deepEqual(hak(await izin("a", "o2")), { kalan: 2, toplam: 3 });
+  assert.deepEqual(hak(await izin("a", "o2")), { kalan: 1, toplam: 3 }); // IP'nin hakkı bitti, sayfa bunu görmez
+  // IP dolunca sınır reddi aynen gelir ("gunluk"), kalan o zaman 0.
   const gunlukDolu = await izin("a", "o3");
   assert.equal(gunlukDolu.kod, "gunluk");
   assert.deepEqual(hak(gunlukDolu), { kalan: 0, toplam: 3 });
@@ -33,12 +34,16 @@ test("sayaç: kalan hak oturumla IP'nin küçüğü, toplam oturum sınırı; re
   assert.equal("toplam" in sinav, false);
 });
 
-test("sayaç: sınır 0'a indirilirse kalan eksiye düşmez", async () => {
+test("sayaç: IP sınırı 1 olsa da kalan oturumdan gelir; ikinci soru 'gunluk' ile 0; oturumsuz istekte hak yok", async () => {
   const depo = bellekDeposu();
   const r = await sayacIslem(depo, { OTURUM_SORU: "2", IP_GUNLUK: "1" }, { islem: "izin", ip: "a", oturum: "o" });
-  assert.deepEqual([r.kalan, r.toplam], [0, 2]);
+  assert.deepEqual([r.kalan, r.toplam], [1, 2]);
   const ikinci = await sayacIslem(depo, { OTURUM_SORU: "2", IP_GUNLUK: "1" }, { islem: "izin", ip: "a", oturum: "o" });
   assert.deepEqual([ikinci.kod, ikinci.kalan], ["gunluk", 0]);
+  // Oturumsuz istek (iç çağrı): IP kalanı yerine geçmez, hak hiç gitmez.
+  const oturumsuz = await sayacIslem(depo, { IP_GUNLUK: "60" }, { islem: "izin", ip: "b" });
+  assert.equal(oturumsuz.tamam, true);
+  assert.equal("kalan" in oturumsuz, false);
 });
 
 // --- Kapı: /api/sohbet cevabında "hak" ------------------------------------------------------------------------
@@ -79,18 +84,21 @@ test("kapı: her cevapta kalan hak gider, yalnız iki sayı; sınır dolunca 429
   } finally { geri(); }
 });
 
-test("kapı: IP'nin günlük hakkı oturumdan azsa o görünür; dolunca 'gunluk' ile 0", async () => {
+test("kapı: IP'nin günlük hakkı oturumdan az olsa da sayfa oturumun kalanını görür; IP dolunca 'gunluk' ile 0", async () => {
   const geri = sahteAg();
   try {
     const env = ortam({ OTURUM_SORU: "20", IP_GUNLUK: "2" });
     const v1 = await (await istegiIsle(istek({ dogrulama: "jeton" }), env)).json();
-    assert.deepEqual(v1.hak, { kalan: 1, toplam: 20 });
-    // Yeni oturum (sayfa yenilendi) aynı IP'den: 20'den başlamaz, IP'nin kalanını gösterir.
+    assert.deepEqual(v1.hak, { kalan: 19, toplam: 20 });
+    // Yeni oturum (sayfa yenilendi) aynı IP'den: IP'nin 0 hakkı kaldı ama bu ele verilmez, oturum 19 görünür.
     const v2 = await (await istegiIsle(istek({ dogrulama: "jeton" }), env)).json();
-    assert.deepEqual(v2.hak, { kalan: 0, toplam: 20 });
-    const dolu = await (await istegiIsle(istek({ dogrulama: "jeton" }), env)).json();
-    assert.equal(dolu.kod, "gunluk");
-    assert.deepEqual(dolu.hak, { kalan: 0, toplam: 20 });
+    assert.deepEqual(v2.hak, { kalan: 19, toplam: 20 });
+    const dolu = await istegiIsle(istek({ dogrulama: "jeton" }), env);
+    assert.equal(dolu.status, 429);
+    const v3 = await dolu.json();
+    assert.equal(v3.kod, "gunluk");
+    assert.equal(v3.hata, "Bugünlük soru sınırına geldiniz. Devamı için bana e-postayla yazabilirsiniz.");
+    assert.deepEqual(v3.hak, { kalan: 0, toplam: 20 });
   } finally { geri(); }
 });
 
@@ -122,7 +130,7 @@ test("kapı: model düşünce hata gövdesi tek cümle (hak yok), soru yine say�
   const geri2 = sahteAg();
   try {
     // Hata gövdesi oturum jetonu taşımaz: sayfa yeniden doğrular, yeni oturum açılır (oturumun 4 hakkı kalır).
-    // Düşen soru IP sayacında durur (2); IP sınırı 60 olduğundan kalanı oturum belirler.
+    // Düşen soru IP sayacında durur (2); kalanı yalnız oturum belirler.
     assert.equal(oturum, undefined);
     const v = await (await istegiIsle(istek({ dogrulama: "jeton" }), env)).json();
     assert.deepEqual(v.hak, { kalan: 4, toplam: 5 });

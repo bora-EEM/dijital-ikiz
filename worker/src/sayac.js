@@ -19,7 +19,9 @@
 export const VARSAYILAN = {
   gunlukSoru: 400,     // bütün ziyaretçiler, gün başına (normal kullanım: gün başına birkaç İK sohbeti × 10–20 soru)
   davetGunluk: 300,    // özgeçmişteki davet koduyla gelenlerin ayrı havuzu: anonim havuz dolsa da açık kalır
+  davetKodGunluk: 60,  // tek bir davet kodu gün başına (Bora'nın kararı 2026-11-21): sızan tek kod ortak havuzu bitiremez
   ipGunluk: 60,        // aynı IP (IPv6'da /64) gün başına
+  ipGunlukDavet: 150,  // sunucunun doğruladığı geçerli kodla gelen aynı IP gün başına (Bora'nın kararı 2026-11-21)
   oturumSoru: 20,      // bir oturum (bot doğrulamasından geçmiş bir sayfa açılışı)
   gunlukKayit: 30,     // gün başına en çok bu kadar "cevaplanamadı" issue'su
   gunlukIsverenCevabi: 10, // işverenin, ikizin sorularına cevabı: ayrı tavan (bu yol bilinmeyen soruların hakkını yiyemez)
@@ -36,7 +38,9 @@ export function sinirlar(env = {}) {
   return {
     gunlukSoru: sayi(env.GUNLUK_SORU, VARSAYILAN.gunlukSoru),
     davetGunluk: sayi(env.DAVET_GUNLUK, VARSAYILAN.davetGunluk),
+    davetKodGunluk: sayi(env.DAVET_KOD_GUNLUK, VARSAYILAN.davetKodGunluk),
     ipGunluk: sayi(env.IP_GUNLUK, VARSAYILAN.ipGunluk),
+    ipGunlukDavet: sayi(env.IP_GUNLUK_DAVET, VARSAYILAN.ipGunlukDavet),
     oturumSoru: sayi(env.OTURUM_SORU, VARSAYILAN.oturumSoru),
     gunlukKayit: sayi(env.GUNLUK_KAYIT, VARSAYILAN.gunlukKayit),
     gunlukIsverenCevabi: sayi(env.GUNLUK_ISVEREN_CEVABI, VARSAYILAN.gunlukIsverenCevabi),
@@ -59,6 +63,9 @@ const OLAYLAR = new Set(["dogrulama", "dogrulamaSunucu", "ag", "sunucu", "sinir"
 const kimlikMi = (k) => /^[0-9a-f]{16}$/.test(String(k || ""));
 // Şirkete özel davet kodu (index.js'te gizli listeyle doğrulanmış gelir); kayda yalnız bu biçimde yazılır.
 const kodMu = (k) => /^[a-z0-9]{4,6}$/.test(String(k || ""));
+// Kod başına günlük sayaç "dk:<kod>". Eski tek kod (DAVET_ANAHTARI, kayıtta kod yok) kendi kovasında: "_eski" şirket
+// koduyla çakışamaz. Davetli ama kodu bu biçimde değilse de "_eski"ye düşer (davet sayaçsız kalmasın).
+const davetKovasi = (k) => (kodMu(k) ? k : "_eski");
 const dakika = () => new Date().toISOString().slice(0, 16) + ":00.000Z";
 
 // Sorun ucundan (sayfanın ilk isteği düştüyse) açılan kayıt için ayrı, küçük tavan: o uç doğrulamasız, rastgele
@@ -135,28 +142,37 @@ export async function sayacIslem(depo, env, istek) {
       const ek = istek.davet ? "Davet" : "";
       // Reddedilen soru istatistikte "sınıra takıldı" olarak sayılır (sınav sayılmaz). Ziyaretçinin kalan hakkı 0
       // döner (sayfadaki sayaç; Bora'nın isteği 2026-11-20); sınavın kalan hakkı yok.
-      const reddet = async (kod) => {
+      // "ist" istatistikteki sınır adı; ziyaretçiye giden kod sayfanın bildiği üç koddan biri (kod sınırı "genel" görünür:
+      // hangi sınırın dolduğunu, kodun kendi sayacını ele vermesin).
+      const reddet = async (kod, ist = kod) => {
         if (istek.sinav) return { tamam: false, kod };
-        await istArtir(depo, gun, [["durdu", kod]]);
+        await istArtir(depo, gun, [["durdu", ist]]);
         return { tamam: false, kod, kalan: 0, toplam: s.oturumSoru };
       };
       if (genel >= (istek.davet ? s.davetGunluk : s.gunlukSoru)) return reddet("genel");
       const oturumSayisi = istek.oturum ? await al(`o:${istek.oturum}`) : 0;
       const ipSayisi = istek.sinav ? 0 : await al(`ip:${istek.ip}`);
+      // "davet" yalnız index.js'te davetCoz ile gizli listeye karşı doğrulanmış kodda true gelir: uydurma ya da listeden
+      // düşmüş kod davetsiz sayılır, IP sınırı 60'ta kalır.
+      const kodAdi = istek.davet ? `dk:${davetKovasi(istek.davetKodu)}` : null;
+      const kodSayisi = kodAdi && !istek.sinav ? await al(kodAdi) : 0;
       if (!istek.sinav) {
-        if (ipSayisi >= s.ipGunluk) return reddet("gunluk");
+        if (ipSayisi >= (istek.davet ? s.ipGunlukDavet : s.ipGunluk)) return reddet("gunluk");
         if (istek.oturum && oturumSayisi >= s.oturumSoru) return reddet("oturum");
+        if (kodAdi && kodSayisi >= s.davetKodGunluk) return reddet("genel", "kod");
       }
       await depo.put(havuz, genel + 1);
-      // Kalan hak, bu soru sayıldıktan sonra: oturumun ve IP'nin bugünkü kalanından küçüğü (hangisi önce dolarsa o
-      // durdurur). Toplam oturum sınırıdır. Havuz (genel, davet) burada yok: başkalarının trafiğini ele vermesin.
+      // Kalan hak, bu soru sayıldıktan sonra: yalnız oturumun (sohbetin) kalanı (Bora'nın kararı 2026-11-21). IP'nin
+      // kalanı gitmez: aynı ağın bugünkü yoğunluğunu ele veriyordu; IP dolunca "gunluk" reddi aynen gelir. Havuz ve kod
+      // sayacı da yok: başkalarının trafiğini ele vermesin. Oturumsuz istekte (yalnız sınav ya da iç çağrı) hak yok.
       let hak = {};
       if (!istek.sinav) {
         await depo.put(`ip:${istek.ip}`, ipSayisi + 1);
-        if (istek.oturum) await depo.put(`o:${istek.oturum}`, oturumSayisi + 1);
-        const ipKalan = s.ipGunluk - (ipSayisi + 1);
-        const oturumKalan = istek.oturum ? s.oturumSoru - (oturumSayisi + 1) : ipKalan;
-        hak = { kalan: Math.max(0, Math.min(oturumKalan, ipKalan)), toplam: s.oturumSoru };
+        if (kodAdi) await depo.put(kodAdi, kodSayisi + 1);
+        if (istek.oturum) {
+          await depo.put(`o:${istek.oturum}`, oturumSayisi + 1);
+          hak = { kalan: Math.max(0, s.oturumSoru - (oturumSayisi + 1)), toplam: s.oturumSoru };
+        }
         // Oturumun ilk sorusu "sohbet" sayılır: kaç sohbet açıldı, kaç soru soruldu.
         await istArtir(depo, gun, [[`soru${ek}`], ...(istek.oturum && !oturumSayisi ? [[`sohbet${ek}`]] : [])]);
       }

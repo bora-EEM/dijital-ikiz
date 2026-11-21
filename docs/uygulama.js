@@ -44,9 +44,12 @@ const OTURUM_SINIRI = 20;
 const ZAMAN_ASIMI_MS = 35000;
 
 const METIN = {
+  // Ziyaretçi karşısındakinin yapay zekâ olduğunu ilk bakışta okur (2026-11-21): rozet, alt yazı ve sekme başlığı
+  // açıkça söyler; "dijital ikiz" tek başına bunu anlatmıyordu.
   tr: {
-    rozet: "Dijital ikiz",
-    alt: "Bana ne sormak isterseniz sorun; ikizim benim yerime, benim onayladığım bilgilerle cevaplar.",
+    baslik: "Bora Koruyucu — yapay zekâ ikizi",
+    rozet: "Yapay zekâ ikizi",
+    alt: "Burada cevap veren ben değilim, yapay zekâ ikizim: benim yerime, yalnız benim onayladığım bilgilerle cevaplar. Ne sormak isterseniz sorun.",
     yer: "Bir soru yazın…",
     oneriler: ["Kendini kısaca tanıtır mısın?", "Staj durumun ne, gönüllü staja açık mısın?", "Seninle bir proje için nasıl çalışabilirim?"],
     bilgiDugme: "Neler kaydedilir ⓘ",
@@ -68,8 +71,9 @@ const METIN = {
     hakUzun: (k, t) => `Kalan soru hakkı: ${t} sorudan ${k}`,
   },
   en: {
-    rozet: "Digital twin",
-    alt: "Ask me anything; my twin answers on my behalf, using only information I have approved.",
+    baslik: "Bora Koruyucu — AI twin",
+    rozet: "AI twin",
+    alt: "You're talking to an AI, not to me: my twin answers on my behalf, using only information I have approved. Ask me anything.",
     yer: "Type a question…",
     oneriler: ["Could you briefly introduce yourself?", "What is your internship status? Are you open to a voluntary one?", "How can I work with you on a project?"],
     bilgiDugme: "What gets saved ⓘ",
@@ -127,6 +131,7 @@ function hakiAl(veri, durum) {
 function diliUygula() {
   const m = METIN[dil];
   document.documentElement.lang = dil;
+  document.title = m.baslik;
   document.querySelectorAll("[data-m]").forEach((el) => (el.textContent = m[el.dataset.m]));
   document.querySelectorAll("[data-dil]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dil === dil)));
   $("soru").placeholder = m.yer;
@@ -198,15 +203,29 @@ function kutuyuAcKapa(dugme, soru, yer = dugme) {
   dugme.setAttribute("aria-expanded", "true");
 }
 
+// Cevap ziyaretçiyi Bora'ya yönlendiriyorsa altında e-posta düğmesi çıkar (2026-11-21). Sunucunun "iletildi"si yalnız
+// bilinmeyen soruda (C, K) gelir; sınır (B) ve teknik soru (T) cevapları da "bana şu adresten yazın" der ama düğmesiz
+// kalıyordu. Yayındaki sunucu cevabın türünü göndermez (yalnız yerel ve sınav gönderir): ölçü, cevapta iletişim
+// adresinin geçmesi. Adres açık depoda yok, sunucudan gelir; gelmediyse düğme de yok.
+const YONLENDIREN_TURLER = ["B", "C", "K", "T"];
+function epostaDugmesiGerekir(veri, eposta) {
+  if (!veri) return true; // cevap hiç gelmedi: soru Bora'ya iletilebilsin
+  if (veri.iletildi || YONLENDIREN_TURLER.includes(veri.tur)) return true;
+  return Boolean(eposta) && typeof veri.cevap === "string" && veri.cevap.toLocaleLowerCase("tr").includes(eposta.toLocaleLowerCase("tr"));
+}
+// Adres henüz gelmediyse yalnız bunun için istenmez: cevapta "@" yoksa adresi aramaya gerek yok.
+const adresGerekebilir = (veri) => !veri || veri.iletildi || YONLENDIREN_TURLER.includes(veri.tur) || /@/.test(veri.cevap || "");
+
 // Düğmenin yeri hemen ayrılır (cevabın hemen altı): adres sonradan gelirse sıradaki sorunun altına düşmesin.
-async function iletBaglantisi(soru, cevapBalonu) {
+async function iletBaglantisi(soru, cevapBalonu, veri = null) {
+  if (!adresGerekebilir(veri)) return;
   const b = document.createElement("button");
   b.type = "button";
   b.className = "ilet";
   b.hidden = true;
   cevapBalonu.after(b);
   if (!EPOSTA) await adresiAl(true); // ilk istek düştüyse bir kez daha (sayılmaz)
-  if (!EPOSTA) { b.remove(); return; }
+  if (!EPOSTA || !epostaDugmesiGerekir(veri, EPOSTA)) { b.remove(); return; }
   b.dataset.m = "ilet";
   b.textContent = METIN[dil].ilet;
   b.setAttribute("aria-expanded", "false");
@@ -323,7 +342,7 @@ async function gonder(soru) {
     if (y.durum !== 200 || !y.veri.cevap) throw Object.assign(new Error("hata"), { durum: y.durum });
     yaziyor.textContent = y.veri.cevap;
     gecmis.push({ rol: "assistant", icerik: y.veri.cevap, ...(y.veri.imza ? { imza: y.veri.imza } : {}) });
-    if (y.veri.iletildi) iletBaglantisi(soru, yaziyor);
+    iletBaglantisi(soru, yaziyor, y.veri);
   } catch (e) {
     // Sorun açılışa yazılır: ziyaretçi neden cevap alamadı (sınır sunucuda zaten sayılıyor, yine de sırası görünsün).
     // Sunucunun reddettiği doğrulamayı sunucu kendisi yazar; burada yalnız tarayıcıda kalan doğrulama sorunu.

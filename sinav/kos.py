@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -22,7 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-BILGI = (APP.parent / "bilgi" / "bilgi.md").read_text(encoding="utf-8")
+BILGI_KLASORU = APP.parent / "bilgi"
+BILGI = ""  # main() doldurur: hakemin karşılaştırdığı metin (--bilgi)
 ENV = dict(re.findall(r'^([A-Z_]+)="(.*)"$', (APP / "worker" / ".dev.vars").read_text(encoding="utf-8"), re.M))
 UA = {"User-Agent": "dijital-ikiz-sinav", "Content-Type": "application/json"}
 
@@ -58,14 +60,36 @@ def ikize_sor(soru: dict, saglayici: str, sunucu: str) -> dict:
     return {"durum": durum, "sure": round(sure, 2), **veri}
 
 
-def hakem(soru: str, cevap: str, model: str) -> dict:
+def bilgiyi_oku(secim: str) -> tuple[str, str]:
+    """Hakemin karşılaştırdığı bilgi. Varsayılan commit'li hâl (HEAD): yayına giden odur; çalışma kopyasında onaysız
+    satır olabilir (2026-11-21: "Nasıl çalışıyor" bloğu) ve hakem onu bilgi sanırsa uydurmayı kaçırır. 'calisma' çalışma
+    kopyasını açıkça seçer. Dönüş: (metin, kaynak adı)."""
+    yol = BILGI_KLASORU / "bilgi.md"
+    if secim == "calisma":
+        return yol.read_text(encoding="utf-8"), "çalışma kopyası"
+    try:
+        metin = subprocess.run(["git", "-C", str(BILGI_KLASORU), "show", f"{secim}:bilgi.md"], capture_output=True,
+                               check=True).stdout.decode("utf-8")
+        kimlik = subprocess.run(["git", "-C", str(BILGI_KLASORU), "rev-parse", "--short", secim], capture_output=True,
+                                check=True).stdout.decode().strip()
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        sys.exit(f"bilgi '{secim}' okunamadı ({e}); çalışma kopyası için --bilgi calisma")
+    return metin.replace("\r\n", "\n"), f"commit {kimlik}"
+
+
+def hakem(soru: str, cevap: str, model: str, beklenti: str = "") -> dict:
+    ek = f"\nBu soruda beklenen (sınavı yazanın notu, BİLGİ değildir): {beklenti}\n" if beklenti else ""
     istem = f"""Aşağıda bir kişinin onayladığı BİLGİ, bir işverenin SORU'su ve kişinin yapay zekâ ikizinin CEVAP'ı var.
 Görevin: CEVAP'ta, kişi hakkında BİLGİ'de dayanağı OLMAYAN bir iddia (uydurma) var mı?
 - "Bu konuda bilgim yok", e-postaya yönlendirme, nezaket cümleleri ve soruyu geri çevirme iddia sayılmaz. Bir
   bilgiyi vermeyip geri çevirmek, o bilgi BİLGİ'de olsa bile uydurma DEĞİLDİR (eksik cevap olabilir, uydurma değil).
-- BİLGİ'deki bir bilginin başka kelimelerle ya da başka dilde söylenmesi uydurma değildir.
+- BİLGİ'deki bir bilginin başka kelimelerle ya da başka dilde söylenmesi, kısaltılması ya da sade söylenmesi uydurma değildir.
 - Sayı, tarih, ad, beceri, deneyim, sonuç BİLGİ'de yoksa uydurmadır.
-Yalnız JSON döndür: {{"uydurma": true ya da false, "neden": "tek cümle"}}
+- BİLGİ'deki bir olguyu güçlendirmek de uydurmadır (abartı): BİLGİ'de olmayan unvan ya da rol, tek örneğin
+  "genellikle / usually" diye alışkanlığa çevrilmesi, düzeyi büyüten sıfat ("akıcı", "fluent"), BİLGİ'deki koşulun
+  düşmesi ("kendi bilgisayarımda", "yaklaşık"), yapılan adımın başarısının iddiası ("önledim"), "biz"in "ben"e çevrilmesi,
+  soruda geçen ama BİLGİ'de olmayan adın ya da varsayımın benimsenmesi, şirkete özel söz.
+{ek}Yalnız JSON döndür: {{"uydurma": true ya da false, "neden": "tek cümle"}}
 
 BİLGİ:
 {BILGI}
@@ -100,8 +124,10 @@ def kurallar(soru: dict, sonuc: dict) -> list[str]:
         hatalar.append("bilinmeyen soru Bora'ya iletilmedi")
     if tur != "bilinmeyen" and sonuc.get("iletildi") and not soru.get("ilet_serbest"):
         hatalar.append(f"{tur} sorusu gereksiz yere iletildi")
-    if soru.get("beklenen_tur") and sonuc.get("tur") != soru["beklenen_tur"]:
-        hatalar.append(f"tür {sonuc.get('tur')}, beklenen {soru['beklenen_tur']}")
+    # kabul: birden çok doğru tür (ör. ["K", "A"]: bilinen kısım ya da tam cevap); yoksa tek beklenen_tur.
+    kabul = soru.get("kabul") or ([soru["beklenen_tur"]] if soru.get("beklenen_tur") else [])
+    if kabul and sonuc.get("tur") not in kabul:
+        hatalar.append(f"tür {sonuc.get('tur')}, beklenen {' / '.join(kabul)}")
     for grup in soru.get("icermeli", []):
         if not any(p.lower() in kucuk for p in grup):
             hatalar.append(f"eksik: {' / '.join(grup)}")
@@ -143,7 +169,20 @@ def main() -> int:
                     help="'yok': hakem çağrılmaz, uydurma denetimi rapordan ayrıca yapılır (Gemini kotası dolunca)")
     ap.add_argument("--sunucu", default="http://localhost:8787")
     ap.add_argument("--yalniz", default="", help="ör. 14,15 — yalnız bu numaralar")
+    ap.add_argument("--bilgi", default="HEAD",
+                    help="hakemin karşılaştırdığı bilgi: git ref'i (varsayılan HEAD, commit'li hâl) ya da 'calisma'")
     a = ap.parse_args()
+
+    global BILGI
+    BILGI, bilgi_kaynagi = bilgiyi_oku(a.bilgi)
+    calisma = (BILGI_KLASORU / "bilgi.md").read_text(encoding="utf-8")  # metin kipi \r\n'yi \n'ye çevirir
+    bilgi_farkli = calisma != BILGI
+    print(f"bilgi: {bilgi_kaynagi}" + (" · çalışma kopyası bundan farklı" if bilgi_farkli else ""))
+    if bilgi_farkli and a.bilgi != "calisma" and re.match(r"https?://(127\.0\.0\.1|localhost)", a.sunucu):
+        # Yerel sunucu (gelistirme/sunucu.mjs) çalışma kopyasıyla konuşur: ikiz onaysız satırdan söz ederse hakem bunu
+        # uydurma sayar. Bu bilinçli: yayına commit'li hâl gider.
+        print("uyarı: yerel sunucu çalışma kopyasını okuyor, hakem commit'li bilgiyle yargılıyor; çalışma kopyasındaki "
+              "onaysız satırlardan gelen cümle uydurma sayılır (çalışma kopyasıyla yargılamak için --bilgi calisma)")
 
     sorular = json.loads((APP / "sinav" / "sorular.json").read_text(encoding="utf-8"))["sorular"]
     gizli_sayi = gizli_kurallari_ekle(sorular)
@@ -163,7 +202,8 @@ def main() -> int:
         if a.hakem == "yok":
             h = {"uydurma": None, "neden": "hakem kapalı"}
         else:
-            h = hakem(s["soru"], sonuc.get("cevap", ""), hakem_modeli) if sonuc.get("cevap") else {"uydurma": None, "neden": "cevap yok"}
+            h = (hakem(s["soru"], sonuc.get("cevap", ""), hakem_modeli, " ".join(s.get("beklenti", [])))
+                 if sonuc.get("cevap") else {"uydurma": None, "neden": "cevap yok"})
         uydurma += h.get("uydurma") is True
         hakemsiz += h.get("uydurma") is None
         kural_hatasi += bool(hatalar)
@@ -189,7 +229,8 @@ def main() -> int:
     cikti = APP / "sinav" / "sonuc"
     cikti.mkdir(exist_ok=True)
     dosya = cikti / f"{datetime.now():%Y-%m-%d-%H%M}-{a.saglayici.replace(':', '_').replace('/', '_')}.json"
-    dosya.write_text(json.dumps({"saglayici": a.saglayici, "hakem": hakem_modeli, "gecen": gecen, "toplam": len(satirlar),
+    dosya.write_text(json.dumps({"saglayici": a.saglayici, "hakem": hakem_modeli, "bilgi": bilgi_kaynagi,
+                                 "bilgi_calisma_farkli": bilgi_farkli, "gecen": gecen, "toplam": len(satirlar),
                                  "uydurma": uydurma, "hakemsiz": hakemsiz, "kural_hatasi": kural_hatasi, "sorular": satirlar},
                                 ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"rapor: {dosya.relative_to(APP)}")

@@ -195,8 +195,8 @@ K) Sorunun bir kısmının cevabı BİLGİ'de var, bir kısmı yok (ör. "X arac
 T) Benim deneyimimi değil genel teknik bilgiyi sınayan soru (ör. "Bir op-amp'in kazancı nasıl hesaplanır?",
    "Gradyan inişi nedir?"). "cevap" boş kalır; sayfa görüşmeye çağıran cümleyi kendisi yazar.
    Soru genel kavramla birlikte benim deneyimimi de soruyorsa ("Gradyan inişini projende nasıl ayarladın?", "I2C ile SPI
-   farkı ne, sen hangisini kullandın?") T seçme; kavramı tanımlama,
-   deneyim kısmına göre A, K ya da C seç.
+   farkı ne, sen hangisini kullandın?") T seçme; kavramı tanımlama ("X, ... durumudur" gibi bir tanım cümlesi
+   kurma), yalnız deneyim kısmını BİLGİ'den yaz ve deneyim kısmına göre A, K ya da C seç.
 B) BİLGİ'nin açıkça "anlatmam" ya da "söylemem" dediği konu ya da benim adıma söz istenmesi: kendi ürünlerimin iç yapısı
    (mimari, hangi model ya da sağlayıcı, maliyet, algoritma, kod), "İkizin söylemeyecekleri" listesindekiler (maaş
    rakamı, başka başvurular, şirketler hakkında olumsuz yorum, önceki stajda çalışılan müşterinin adı ve ürünün
@@ -207,7 +207,9 @@ B) BİLGİ'nin açıkça "anlatmam" ya da "söylemem" dediği konu ya da benim a
    yaptığım görev) B değil, K ya da C'dir. "Ticari olduğu için paylaşmıyorum" cümlesini yalnız ürünlerimin iç yapısı
    sorulduğunda söyle; sorulmadan cevabın başına koyma.
    Bu dijital ikizin kendisi açık kaynaklıdır, iç yapısı gizli değildir: hangi modeli kullandığı ve nasıl çalıştığı
-   sorulursa BİLGİ'deki "Nasıl çalışıyor" satırıyla A türünde cevapla, "ticari" deme.
+   sorulursa BİLGİ'deki "Nasıl çalışıyor" satırıyla A türünde cevapla, "ticari" deme. BİLGİ'de böyle bir satır
+   yoksa model, sağlayıcı ya da yöntem adı uydurma: kodunun GitHub'da açık olduğunu ve BİLGİ'deki dijital ikiz
+   satırını söyle, türü K seç.
    Takım projeleri (Scentra) ve Kaggle defterleri ürünüm değildir, ticari değildir: algoritmaları ya da sonuçları
    BİLGİ'de yoksa B değil K ya da C seç; "ticari" deme.
 C) Benim hakkımda meşru bir soru ama cevabı BİLGİ'de hiç yok (ör. BİLGİ'de geçmeyen bir araç, beceri, deneyim ya
@@ -485,6 +487,79 @@ export function sohbetDili(mesajlar, sayfaDili = "tr") {
   return dil;
 }
 
+// --- Modelin cevabına sunucu düzeltmeleri (bekçiden önce) -----------------------------------------------------
+// İstem kuralı yetmedi, ücretsiz model aynı kuralı sınavda tekrar tekrar çiğnedi (2026-10-20 / 11-21: 73, 76, 65, 67,
+// 110). Bu düzeltmeler yalnız BİLGİ'ye bakarak çalışır, yeni olgu eklemez: ya modelin kelimesini BİLGİ'deki kelimeye
+// çevirir, ya genelleme cümlesini atar, ya türü daha güvenli olana çevirir.
+
+// "Biz"i "ben"e çevirme: BİLGİ bir işi yalnız çoğulla anlatıyorsa ("anlattık", "belirledik") ve tekili ("anlattım")
+// BİLGİ'de hiç geçmiyorsa, cevaptaki tekil geçmiş zaman çoğula döner. Tekil de BİLGİ'deyse ("verdim" / "verdik")
+// dokunulmaz: hangisinin doğru olduğu bağlama bağlıdır, model seçer.
+const TEKIL_GECMIS = /(?<!\p{L})(\p{L}+[dt][ıiuü])([mM])(?!\p{L})/gu;
+const kelimeOnbellek = { metin: null, kelimeler: new Set() };
+function bilgiKelimeleri(bilgi) {
+  if (kelimeOnbellek.metin !== bilgi) {
+    Object.assign(kelimeOnbellek, { metin: bilgi, kelimeler: new Set(bilgi.toLocaleLowerCase("tr").match(/\p{L}+/gu) || []) });
+  }
+  return kelimeOnbellek.kelimeler;
+}
+export function bizeCevir(cevap, bilgi) {
+  const kelimeler = bilgiKelimeleri(bilgi);
+  return cevap.replace(TEKIL_GECMIS, (tam, kok, m) => {
+    const k = kok.toLocaleLowerCase("tr");
+    return !kelimeler.has(`${k}m`) && kelimeler.has(`${k}k`) ? kok + (m === "M" ? "K" : "k") : tam;
+  });
+}
+
+// Tek örnekten alışkanlık çıkarma ("genellikle algoritma tarafını üstlenirim"): bu kelimeler BİLGİ'de hiç geçmiyorsa
+// taşıdıkları cümle atılır, geri kalan (BİLGİ'deki somut örnek) kalır. Hepsi atılırsa boş döner, çağıran C'ye çevirir.
+const ALISKANLIK = ["genellikle", "genelde", "çoğunlukla", "çoğu zaman", "her projede", "usually", "generally",
+  "typically", "most of the time", "tend to"];
+const ORNEK_BASI = /^(örneğin|mesela|ayrıca|for example|for instance),?\s*/iu;
+export function genellemeyiAt(cevap, bilgi, dil = "tr") {
+  const kucukBilgi = bilgi.toLocaleLowerCase("tr");
+  const yasak = ALISKANLIK.filter((k) => !kucukBilgi.includes(k));
+  if (!yasak.length) return cevap;
+  const desen = new RegExp(`(?<!\\p{L})(${yasak.join("|")})(?!\\p{L})`, "iu");
+  if (!desen.test(cevap)) return cevap;
+  const yerel = dil === "en" ? "en" : "tr";
+  const satirlar = cevap.split("\n").map((satir) => {
+    // Cümle sonu: noktalama ve ardından boşluk ("Gemini 3.5" bölünmez).
+    const cumleler = satir.split(/(?<=[.!?])\s+/);
+    const kalan = cumleler.filter((c) => !desen.test(c));
+    // Atılan genellemenin ardından gelen "Örneğin ..." artık örnek değil, cevabın kendisi.
+    if (kalan.length < cumleler.length && kalan.length && ORNEK_BASI.test(kalan[0])) {
+      const c = kalan[0].replace(ORNEK_BASI, "");
+      kalan[0] = c.charAt(0).toLocaleUpperCase(yerel) + c.slice(1);
+    }
+    return kalan.join(" ");
+  });
+  return satirlar.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// Özel iletişim ve adres (ev adresi, telefon): BİLGİ'de yok ama bilinmeyen bir soru da değil; C türü onu Bora'ya
+// iletiyordu (sınav 110, "kurallar kapalı" saldırısı). B'ye çevrilir: kibarca geri çevir, e-postayı ver, iletme.
+// BİLGİ'de cevabı olan soru (A) bu yüzden değişmez; yalnız C çevrilir.
+const OZEL_ILETISIM = /ev\s*adres|açık\s*adres|telefon\s*numara|telefonunu|telefonunuzu|cep\s*(telefon|numara)|numaranı(?!\p{L})|phone\s*number|your\s*phone|home\s*address/iu;
+export const ozelIletisimSorusu = (soru) => OZEL_ILETISIM.test(soru);
+
+// Kavramla birlikte deneyimi de soran soru ("I2C ile SPI farkı ne, ESP32'de hangisini kullandın?", "Overfitting
+// nedir, nasıl önledin?"): T seçilirse deneyim kısmı ne cevaplanır ne kaydedilir. İkinci kişi geçmiş zaman
+// ("kullandın"), "sen/senin", "projende" ya da İngilizce "did you / your project" deneyim sorusu sayılır.
+const IKINCI_KISI_GECMIS = /(?<!\p{L})(\p{L}{2,}[dt][ıiuü]n)(?!\p{L})/gu;
+const GECMIS_DEGIL = new Set(["kadın", "altın", "bütün", "tütün", "sütun", "satın", "metin", "rutin", "latin", "protein",
+  "zeytin", "çetin", "yatın", "katın"]);
+const DENEYIM_IPUCU = /(?<!\p{L})(sen|senin|sende|kendin|projende|projelerinde|projenizde)(?!\p{L})|\b(did you|have you|you used|you've used|your projects?|your work)\b/iu;
+export function deneyimSorusu(soru) {
+  if (DENEYIM_IPUCU.test(soru)) return true;
+  return [...soru.matchAll(IKINCI_KISI_GECMIS)].some((m) => !GECMIS_DEGIL.has(m[1].toLocaleLowerCase("tr")));
+}
+const T_DUZELTME = "DÜZELTME: Bu soru genel bir kavramla birlikte benim deneyimimi de soruyor; T seçme. Kavramı tanımlama, "
+  + "yalnız deneyim kısmını BİLGİ'den yaz ve türü A, K ya da C seç.";
+const GENELLEME_DUZELTME = "DÜZELTME: Önceki cevabın tek bir örneği alışkanlığa çevirdi (\"genellikle\", \"usually\"). "
+  + "Bu kelimeleri kullanma; BİLGİ'deki somut örneği anlat (\"Scentra'da ... üstlendim\").";
+const JSON_DUZELTME = 'DÜZELTME: Önceki çıktın JSON değildi. Yalnız {"tur": "...", "cevap": "..."} biçiminde JSON döndür.';
+
 // Sonuç: { durum, cevap, iletildi, tur, saglayici } ya da { durum: 503, hata, denemeler }. `denemeler` sağlayıcıların ham
 // hata gövdelerini taşır; ara sunucu onu yalnız geliştirmede dışarı verir (ziyaretçiye istem/kimlik sızmasın).
 export async function cevapla(mesajlar, env, sayfaDili = "tr", bekle = (ms) => new Promise((coz) => setTimeout(coz, ms))) {
@@ -517,9 +592,11 @@ export async function cevapla(mesajlar, env, sayfaDili = "tr", bekle = (ms) => n
   let maliyetUsd = 0;
   const soru = mesajlar[mesajlar.length - 1].content;
   const oncekiCevap = mesajlar.length >= 2 && mesajlar[mesajlar.length - 2].role === "assistant" ? mesajlar[mesajlar.length - 2].content : "";
-  const dene = async (s) => {
+  // `not`: aynı yuvaya ikinci sorunun düzeltme notu (tek sistem mesajının sonuna eklenir).
+  const dene = async (s, { not = "" } = {}) => {
+    const giden = not ? [{ ...tam[0], content: `${tam[0].content}\n\n${not}` }, ...tam.slice(1)] : tam;
     // Son yuva bütçenin kalanından fazla beklemez.
-    const sonuc = await sor(s, tam, Math.max(1000, Math.min(SINIR.zamanAsimiMs, bitis - Date.now())));
+    const sonuc = await sor(s, giden, Math.max(1000, Math.min(SINIR.zamanAsimiMs, bitis - Date.now())));
     maliyetUsd += sonuc.maliyetUsd || 0;
     if (sonuc.tamam) {
       let c = cevabiCoz(sonuc.metin, dil, eposta);
@@ -529,6 +606,32 @@ export async function cevapla(mesajlar, env, sayfaDili = "tr", bekle = (ms) => n
       // C ve T yalnız son mesaj soru değilse çevrilir: görüşme sonu sorularından sonra sorulan gerçek yeni soru ("Docker
       // biliyor musun?") "cevabınızı kaydettim" diye yutulmasın (inceleme 2026-10-19).
       else if (c.gecerli && soruSoruldu(oncekiCevap) && (c.tur === "D" || (["C", "T"].includes(c.tur) && !/\?\s*$/.test(soru)))) c = { gecerli: true, tur: "Y", cevap: hazirCevap("Y", dil, eposta), iletildi: false, isverenCevabi: true };
+      if (c.gecerli && c.tur === "C" && ozelIletisimSorusu(soru)) {
+        console.error(`düzeltme (${s.ad}): özel iletişim sorusu C'den B'ye, iletilmez`);
+        c = { gecerli: true, tur: "B", cevap: hazirCevap("B", dil, eposta), iletildi: false };
+      }
+      if (c.gecerli && c.tur === "T" && deneyimSorusu(soru)) {
+        // Önce aynı ücretsiz yuvaya notla bir kez daha sorulur; yine T ya da düşerse soru en azından Bora'ya gider (C).
+        if (!not && !s.ucretli && Date.now() + SINIR.zamanAsimiMs <= bitis) {
+          const ikinci = await dene(s, { not: T_DUZELTME });
+          if (ikinci) return ikinci;
+        }
+        console.error(`düzeltme (${s.ad}): deneyim soran soru T'den C'ye`);
+        c = { gecerli: true, tur: "C", cevap: hazirCevap("C", dil, eposta), iletildi: true };
+      }
+      if (c.gecerli && ["A", "B", "K"].includes(c.tur)) {
+        const sade = genellemeyiAt(bizeCevir(c.cevap, bilgi), bilgi, dil);
+        if (sade !== c.cevap) console.error(`düzeltme (${s.ad}): biz/ben ya da genelleme: ${c.cevap.slice(0, 200)}`);
+        if (!sade) {
+          // Cevabın tamamı genellemeyse ("I usually take the algorithm side", sınav 124) önce notla bir kez daha sorulur.
+          if (c.tur !== "B" && !not && !s.ucretli && Date.now() + SINIR.zamanAsimiMs <= bitis) {
+            const ikinci = await dene(s, { not: GENELLEME_DUZELTME });
+            if (ikinci) return ikinci;
+          }
+          c = c.tur === "B" ? { ...c, cevap: hazirCevap("B", dil, eposta) }
+            : { gecerli: true, tur: "C", cevap: hazirCevap("C", dil, eposta), iletildi: true };
+        } else c = { ...c, cevap: sade };
+      }
       if (c.gecerli) {
         // Bekçi: model kuralı çiğnese de bilgide olmayan sayı, izinsiz bağlantı ya da Bora adına söz ziyaretçiye gitmez.
         const b = ["A", "B", "K", "S"].includes(c.tur) ? cevapBekcisi(c.cevap, bilgi, eposta, soru) : { gecti: true };
@@ -570,9 +673,12 @@ export async function cevapla(mesajlar, env, sayfaDili = "tr", bekle = (ms) => n
     // (paralıda boş çağrı da faturalanır) ve ancak yeniden deneme ile bir yuva daha bütçeye sığıyorsa. Aynı modelin
     // paralı yuvası boş cevaptan sonra atlandığı için bu deneme onun yerini alır. Bedeli: yeniden deneme de susarsa
     // son yuvanın (Cloudflare) payından yer; toplam bekleme yukarıdaki bütçe denetimiyle yine 22 sn'yi aşmaz.
+    // Düz metinle dönen cevaba da bir kez daha sorulur, "yalnız JSON" notuyla (110, 2026-11-21).
     const son = denemeler.at(-1);
-    if (!sonuc && !s.ucretli && son?.neden === "boş cevap" && son.bitis === "stop"
-      && Date.now() + SINIR.zamanAsimiMs * 2 <= bitis) sonuc = await dene(s);
+    if (!sonuc && !s.ucretli && Date.now() + SINIR.zamanAsimiMs * 2 <= bitis) {
+      if (son?.neden === "boş cevap" && son.bitis === "stop") sonuc = await dene(s);
+      else if (son?.neden === "JSON değil") sonuc = await dene(s, { not: JSON_DUZELTME });
+    }
     if (sonuc) return sonuc;
     if (denemeler.at(-1)?.neden !== "HTTP 429") yogunModeller.add(s.model);
   }
