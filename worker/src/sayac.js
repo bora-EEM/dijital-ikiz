@@ -67,6 +67,10 @@ const kodMu = (k) => /^[a-z0-9]{4,6}$/.test(String(k || ""));
 // koduyla çakışamaz. Davetli ama kodu bu biçimde değilse de "_eski"ye düşer (davet sayaçsız kalmasın).
 const davetKovasi = (k) => (kodMu(k) ? k : "_eski");
 const dakika = () => new Date().toISOString().slice(0, 16) + ":00.000Z";
+// Cevap süresi ve düşen yuvalar (2026-11-22). Süre ms, en çok 2 dk; istatistikte saniye kovası. Düşen yuva en çok 6 satır.
+const sureMs = (v) => (Number.isFinite(Number(v)) && v !== null && v !== undefined && Number(v) >= 0 ? Math.min(120_000, Math.round(Number(v))) : null);
+const sureKovasi = (ms) => (ms < 2000 ? "0-2" : ms < 4000 ? "2-4" : ms < 8000 ? "4-8" : ms < 15000 ? "8-15" : "15+");
+const dusenListe = (v) => (Array.isArray(v) ? v : []).slice(0, 6).map((d) => String(d).slice(0, 80)).filter(Boolean);
 
 // Sorun ucundan (sayfanın ilk isteği düştüyse) açılan kayıt için ayrı, küçük tavan: o uç doğrulamasız, rastgele
 // kimliklerle dövülse de gün içinde en çok bu kadar kayıt açar; sayfa açılışından gelen kayıtlar ziyaret tavanına
@@ -230,6 +234,10 @@ export async function sayacIslem(depo, env, istek) {
       // Cevabın türü, cevaplayan model ve dil; cevap verilemediyse "cevapsiz". Metin yazılmaz.
       const yollar = istek.cevapsiz ? [["cevapsiz"]]
         : [["tur", String(istek.tur || "?")], ["saglayici", String(istek.saglayici || "?")], ["dil", String(istek.dil || "?")]];
+      // Cevap süresi (saniye kovası) ve cevaptan önce düşen yuvalar: "ücretsiz yuva ne sıklıkta, neden düşüyor".
+      const ms = sureMs(istek.sureMs);
+      if (ms !== null) yollar.push(["sureSn", sureKovasi(ms)]);
+      for (const d of dusenListe(istek.dusen)) yollar.push(["dusus", d]);
       await istArtir(depo, gun, yollar);
       return { tamam: true };
     }
@@ -261,6 +269,8 @@ export async function sayacIslem(depo, env, istek) {
         tur: istek.cevapsiz ? null : String(istek.tur || "?").slice(0, 4),
         model: istek.cevapsiz ? null : String(istek.saglayici || "?").slice(0, 80),
         dil: istek.dil === "en" ? "en" : "tr",
+        ...(sureMs(istek.sureMs) !== null ? { sure: sureMs(istek.sureMs) } : {}),
+        ...(dusenListe(istek.dusen).length ? { dusen: dusenListe(istek.dusen) } : {}),
       });
       await depo.put(a, ot);
       return { tamam: true };

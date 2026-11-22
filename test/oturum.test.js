@@ -32,21 +32,24 @@ test("kayıt kimliği oturumun sırlı özeti: 16 hane, aynı oturum aynı, fark
 
 test("oturum kaydı: sorular sırayla eklenir, davet işaretlenir, karşılaştır-sil yalnız aynı hâli siler", async () => {
   const depo = bellekDeposu();
+  // Zamanlar bugüne göre: sabit tarih 14 günü geçince (kayıt ömrü) "oturumlar" kaydı silip testi kırıyordu (2026-11-22).
+  const once = (dk) => new Date(Date.now() - dk * 60_000).toISOString();
+  const [T0, T2, T5] = [once(65), once(63), once(60)];
   const yaz = (v) => sayacIslem(depo, {}, { islem: "oturumYaz", kimlik: "0123456789abcdef", ...v });
-  assert.equal((await yaz({ zaman: "2026-10-21T09:00:00.000Z", soru: "Hangi projeleri yaptın?", cevap: "Elektronik burun.", tur: "A", saglayici: "gemini:x" })).tamam, true);
-  await yaz({ zaman: "2026-10-21T09:02:00.000Z", davet: true, soru: "Maaş?", cevapsiz: true });
+  assert.equal((await yaz({ zaman: T0, soru: "Hangi projeleri yaptın?", cevap: "Elektronik burun.", tur: "A", saglayici: "gemini:x" })).tamam, true);
+  await yaz({ zaman: T2, davet: true, soru: "Maaş?", cevapsiz: true });
   const o = (await sayacIslem(depo, {}, { islem: "oturumlar" })).oturumlar[0];
-  assert.equal(o.baslangic, "2026-10-21T09:00:00.000Z");
-  assert.equal(o.son, "2026-10-21T09:02:00.000Z");
+  assert.equal(o.baslangic, T0);
+  assert.equal(o.son, T2);
   assert.equal(o.davet, true);
   assert.deepEqual(o.mesajlar.map((m) => [m.soru, m.cevap, m.tur]), [["Hangi projeleri yaptın?", "Elektronik burun.", "A"], ["Maaş?", null, null]]);
   assert.equal((await sayacIslem(depo, {}, { islem: "oturumYaz", kimlik: "../bilgi" })).tamam, false);
   await depo.put("bilgi", "yedek");
   // Arşivlendikten sonra yeni soru geldiyse (son değişti) silinmez.
-  await yaz({ zaman: "2026-10-21T09:05:00.000Z", soru: "Bir soru daha", cevap: "Tamam.", tur: "A" });
-  let sil = await sayacIslem(depo, {}, { islem: "oturumSil", kayitlar: [{ kimlik: "0123456789abcdef", son: "2026-10-21T09:02:00.000Z" }] });
+  await yaz({ zaman: T5, soru: "Bir soru daha", cevap: "Tamam.", tur: "A" });
+  let sil = await sayacIslem(depo, {}, { islem: "oturumSil", kayitlar: [{ kimlik: "0123456789abcdef", son: T2 }] });
   assert.equal(sil.silinen, 0);
-  sil = await sayacIslem(depo, {}, { islem: "oturumSil", kayitlar: [{ kimlik: "0123456789abcdef", son: "2026-10-21T09:05:00.000Z" }, { kimlik: "bilgi" }, { kimlik: "../gun", son: "x" }] });
+  sil = await sayacIslem(depo, {}, { islem: "oturumSil", kayitlar: [{ kimlik: "0123456789abcdef", son: T5 }, { kimlik: "bilgi" }, { kimlik: "../gun", son: "x" }] });
   assert.equal(sil.silinen, 1);
   assert.equal((await sayacIslem(depo, {}, { islem: "oturumlar" })).oturumlar.length, 0);
   assert.equal(await depo.get("bilgi"), "yedek");

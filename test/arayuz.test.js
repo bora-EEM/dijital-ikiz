@@ -57,3 +57,10 @@ test("sayfa metni textContent ile yazar: docs'ta innerHTML yok", () => {
     assert.doesNotMatch(metin, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, dosya);
   }
 });
+
+test("sayfa AbortSignal.timeout çağırmaz: eski Safari'de (iOS 15) yok, açılışta betiği durduruyordu", () => {
+  // Yorum satırları sayılmaz; zaman aşımı AbortController ile elle kurulur.
+  const kod = KAYNAK.split("\n").filter((s) => !s.trim().startsWith("//")).join("\n");
+  assert.doesNotMatch(kod, /AbortSignal\.timeout\s*\(/);
+  assert.match(kes("function adresiAl", "\nadresiAl();"), /new AbortController\(\)/);
+});

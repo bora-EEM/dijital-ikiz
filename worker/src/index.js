@@ -83,6 +83,12 @@ export function ziyaretciOzeti(istek) {
   };
 }
 
+// Ölçüm (2026-11-22): cevabın kaç ms sürdüğü ve cevaptan önce hangi yuvanın neden düştüğü. Eskiden hiçbiri yazılmıyordu:
+// ücretsiz yuva düşüp paralı yuva cevap verdiğinde neden kaybolurdu, cevap süresi hiç ölçülmezdi. Yalnız yuva adı ve
+// kısa neden ("HTTP 429", "zaman aşımı"); ağ hatasının serbest metni ve sağlayıcının ham gövdesi alınmaz.
+const dusenler = (denemeler) => (Array.isArray(denemeler) ? denemeler : []).slice(0, 6)
+  .map((d) => `${d?.saglayici || "?"}: ${String(d?.neden || "?").split(":")[0]}`.slice(0, 80));
+
 const GENEL_HATA = "Şu an cevap veremiyorum, birazdan tekrar deneyin.";
 const SINIR_METNI = {
   hiz: "Çok hızlı soruyorsunuz, bir dakika sonra tekrar deneyin.",
@@ -134,6 +140,13 @@ export async function istegiIsle(istek, env, ctx) {
         .catch((e) => console.error(`ziyaret sayılamadı: ${e.message}`));
     if (ctx?.waitUntil) ctx.waitUntil(ziyaret);
     else await ziyaret;
+    // Isınma (2026-11-22): ziyaretçi soruyu yazarken bilgi dosyası arka planda alınır; az ziyaretli sayfada sunucu
+    // örneği çoğu zaman soğuktur ve ilk soru GitHub okumasını da bekliyordu. Önbellek tazeyse ağa gidilmez; hata
+    // bilgiyiAl'da günlüğe yazılır, adres cevabını etkilemez. Açılış başına en çok bir okuma, önbellek süresince sıfır.
+    if (!env.BILGI_METNI && env.GITHUB_TOKEN && env.BILGI_DEPO) {
+      const isinma = bilgiyiAl(env).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(isinma);
+    }
     return json({ eposta: env.ILETISIM_EPOSTA }, 200, cors);
   }
   // Sayfada yaşanan sorun ya da kalma süresi (açılış kaydına). Tarayıcı bunu sayfadan çıkarken de yollar (sendBeacon):
@@ -188,6 +201,8 @@ export async function istegiIsle(istek, env, ctx) {
   }
   if (url.pathname !== "/api/sohbet") return json({ hata: "bulunamadı" }, 404, cors);
   if (istek.method !== "POST") return json({ hata: "yalnız POST" }, 405, cors);
+  const basladi = Date.now();
+  const olcum = (s) => ({ sureMs: Date.now() - basladi, dusen: dusenler(s?.denemeler) });
 
   // 1. Köken, içerik türü, boyut.
   const koken = istek.headers.get("Origin");
@@ -301,8 +316,8 @@ export async function istegiIsle(istek, env, ctx) {
   if (ctx?.waitUntil) ctx.waitUntil(odesme);
   // İstatistik: türü, cevaplayan modeli ve dili (sınav sayılmaz). Ziyaretçinin cevabı bunu beklemez.
   if (!sinav) {
-    const ist = is.then((s) => (s.durum === 200 ? { tur: s.tur, saglayici: s.saglayici, dil: govde?.dil === "en" ? "en" : "tr" } : { cevapsiz: true }),
-      () => ({ cevapsiz: true }))
+    const ist = is.then((s) => ({ ...(s.durum === 200 ? { tur: s.tur, saglayici: s.saglayici, dil: govde?.dil === "en" ? "en" : "tr" } : { cevapsiz: true }), ...olcum(s) }),
+      () => ({ cevapsiz: true, ...olcum() }))
       .then((v) => sayacaSor(env, { islem: "sonuc", ...v }))
       .catch((e) => console.error(`istatistik yazılamadı: ${e.message}`));
     if (ctx?.waitUntil) ctx.waitUntil(ist);
@@ -331,12 +346,12 @@ export async function istegiIsle(istek, env, ctx) {
   } catch (e) {
     console.error(`cevaplanamadı: ${e.message}`);
     if (!ctx?.waitUntil) await odesme;
-    await oturumaYaz({ cevapsiz: true });
+    await oturumaYaz({ cevapsiz: true, ...olcum() });
     return json(gelistirme ? { hata: GENEL_HATA, ayrinti: e.message } : { hata: GENEL_HATA }, 503, cors);
   }
   if (!ctx?.waitUntil) await odesme;
   if (sonuc.durum !== 200) {
-    await oturumaYaz({ cevapsiz: true });
+    await oturumaYaz({ cevapsiz: true, ...olcum(sonuc) });
     console.error(`cevap yok: ${sonuc.hata} ${JSON.stringify(sonuc.denemeler)}`);
     // Yayında ziyaretçi iç ayrıntı görmez ("İletişim adresi ayarlanmadı." gibi): genel cümle gider.
     return json(gelistirme ? { hata: sonuc.hata, denemeler: sonuc.denemeler } : { hata: GENEL_HATA }, sonuc.durum, cors);
@@ -368,7 +383,7 @@ export async function istegiIsle(istek, env, ctx) {
     if (ctx?.waitUntil) ctx.waitUntil(kayit);
     else await kayit;
   }
-  await oturumaYaz({ cevap: sonuc.cevap, tur: sonuc.tur, saglayici: sonuc.saglayici });
+  await oturumaYaz({ cevap: sonuc.cevap, tur: sonuc.tur, saglayici: sonuc.saglayici, ...olcum(sonuc) });
   const yanit = { cevap: sonuc.cevap, iletildi: sonuc.iletildi, ...hak };
   if (!sinav && env.IMZA_SIRRI) yanit.imza = await cevapImzasi(env.IMZA_SIRRI, oturum, sonuc.cevap);
   if (yeniJeton) yanit.oturum = yeniJeton;

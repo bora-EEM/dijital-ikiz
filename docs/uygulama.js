@@ -377,7 +377,11 @@ function adresiAl(tekrar = false) {
   // Davet kodu başlıkta gider (adreste değil): özgeçmişten gelen açılış ayrı sayılır.
   const basliklar = { ...(DAVET ? { "X-Davet": DAVET } : {}), ...(tekrar ? { "X-Tekrar": "1" } : {}),
     ...(ACILIS ? { "X-Acilis": ACILIS } : {}) };
-  return fetch(ILETISIM, { signal: AbortSignal.timeout(5000), headers: basliklar }).then((y) => {
+  // AbortSignal.timeout eski Safari'de (iOS 15) yok: burada çağrılınca betik açılışta duruyor, sayfanın yazıları ve
+  // önerileri hiç gelmiyordu (2026-11-22). sunucuyaSor'daki gibi elle zamanlayıcı.
+  const kesici = new AbortController();
+  const zamanlayici = setTimeout(() => kesici.abort(), 5000);
+  return fetch(ILETISIM, { signal: kesici.signal, headers: basliklar }).then((y) => {
     if (!y.ok && !tekrar) olay("iletisim", { ayrinti: String(y.status) });
     return y.ok ? y.json() : null;
   }).then((v) => {
@@ -388,7 +392,8 @@ function adresiAl(tekrar = false) {
     $("eposta").setAttribute("role", "button");
     $("eposta").setAttribute("aria-expanded", "false");
     $("eposta").onclick = (e) => { e.preventDefault(); kutuyuAcKapa($("eposta"), "", $("eposta").closest(".not")); };
-  }).catch((e) => { if (!tekrar) olay("iletisim", { ayrinti: e.name === "TimeoutError" ? "zaman" : "baglanti" }); });
+  }).catch((e) => { if (!tekrar) olay("iletisim", { ayrinti: e.name === "AbortError" || e.name === "TimeoutError" ? "zaman" : "baglanti" }); })
+    .finally(() => clearTimeout(zamanlayici));
 }
 adresiAl();
 // Kalma süresi: sekme her gizlendiğinde (kapanınca, başka sekmeye geçince) o ana kadarki görünür süre, saniye.

@@ -108,7 +108,16 @@ export function bilgiGecerliMi(metin) {
 // GitHub aksarsa eldeki son kopya kullanılır ve hata kayda düşer; hiç kopya yoksa istisna yukarı gider. `taze`:
 // önbelleği ve yedeği atlar, GitHub'a gerçekten ulaşılamıyorsa istisna atar (sağlık kontrolü: anahtar bozulunca ikiz
 // eski kopyayla konuşmaya devam ediyor ve bunu hiçbir kontrol görmüyordu).
-export async function bilgiyiAl(env, { taze = false } = {}) {
+// Aynı anda gelen istekler tek GitHub okumasını bekler (2026-11-22): soğuk örnekte 5 soru 5 okuma yapıyordu; sayfa
+// açılışındaki ısınma (index.js) sürerken gelen ilk soru da ikinci bir okuma başlatmaz. `taze` (sağlık ucu) paylaşmaz.
+let bilgiUcus = null;
+export function bilgiyiAl(env, { taze = false } = {}) {
+  if (taze || env.BILGI_METNI) return bilgiyiOku(env, { taze });
+  if (!bilgiUcus) bilgiUcus = bilgiyiOku(env).finally(() => { bilgiUcus = null; });
+  return bilgiUcus;
+}
+
+async function bilgiyiOku(env, { taze = false } = {}) {
   if (env.BILGI_METNI) return env.BILGI_METNI; // yerel geliştirme: dosya doğrudan verilir
   const simdi = Date.now();
   if (!taze && bilgiOnbellek.metin && simdi - bilgiOnbellek.zaman < SINIR.bilgiOnbellekMs) return bilgiOnbellek.metin;
