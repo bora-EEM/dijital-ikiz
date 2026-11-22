@@ -375,6 +375,12 @@ test("bekçi: bilgide olmayan öz puan ve ölçüm yöntemi durur; bilgideki ayn
   assert.equal(gecer("As I recall, precision matters in power electronics."), true);
   assert.equal(gecer("Not ortalamam 3,14 / 4,00."), true);
   assert.equal(gecer("Modeli ayrı bir test setiyle sınadım."), true);
+  // Aynı yöntemin İngilizcesi ve başka eki geçer (sınav 122); bilgide olmayan yöntem İngilizcede de durur.
+  assert.equal(gecer("I split the data and validated on separate test sets."), true);
+  assert.equal(gecer("I validated the model on a held-out test set."), true);
+  assert.equal(gecer("Test setinde doğruladım."), true);
+  assert.equal(gecer("I also checked the confusion matrix."), false);
+  assert.equal(gecer("I used a validation set too."), false);
   assert.equal(gecer("Bir ürünüm yayında, çapraz bağlantılı değil."), true); // sıradan sayı ve kelime takılmaz
 });
 

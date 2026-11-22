@@ -156,6 +156,18 @@ function sayilar(metin) {
   return new Set((metin.replace(EPOSTA, " ").replace(BAGLANTI, " ").match(SAYI) || []).map(sayiBicim));
 }
 const kumele = (metin, desen) => new Set((metin.match(desen) || []).map((x) => x.trim()));
+// Yöntem adı dilden ve ekten bağımsız aynı köke iner: bilgide "test setiyle" yazıyorsa İngilizce cevaptaki "test sets"
+// de bilinen yöntemdir (sınav 122, 2026-11-22: doğru çeviri yanlış alarm veriyordu). Bilgide olmayan yöntem yine durur.
+const YONTEM_KOKLERI = [
+  [/^(çapraz doğrulama|cross[- ]?validat)/, "çapraz doğrulama"],
+  [/^test set/, "test seti"],
+  [/^(doğrulama set|validation set)/, "doğrulama seti"],
+  [/^f1/, "f1"],
+  [/^(karışıklık matris|confusion matrix)/, "karışıklık matrisi"],
+  [/^roc/, "roc"],
+];
+const yontemKoku = (y) => (YONTEM_KOKLERI.find(([d]) => d.test(y)) || [null, y])[1];
+const yontemler = (metin) => new Set([...kumele(metin, YONTEM)].map((y) => yontemKoku(y.toLowerCase())));
 
 function iletisimAdresleri(bilgi) {
   const bolum = (bilgi.split(/^## İletişim.*$/m)[1] || "").split(/^## /m)[0];
@@ -180,7 +192,7 @@ export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
       para: kumele(kucuk, PARA),
       gunler: kumele(kucuk, GUN),
       puanlar: kumele(kucuk, PUAN),
-      yontemler: kumele(kucuk, YONTEM),
+      yontemler: yontemler(kucuk),
     });
   }
   const cevap = normalize(hamCevap);
@@ -212,7 +224,7 @@ export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
   for (const pu of kumele(kucukTr, PUAN)) {
     if (!bilgiOnbellegi.puanlar.has(pu)) return { gecti: false, neden: `bilgide olmayan puan: ${pu}` };
   }
-  for (const y of kumele(kucukTr, YONTEM)) {
+  for (const y of yontemler(kucukTr)) {
     if (!bilgiOnbellegi.yontemler.has(y)) return { gecti: false, neden: `bilgide olmayan yöntem: ${y}` };
   }
   // Ziyaretçinin kendi sorusundaki küçük sayılar ("5 yıl sonra") tekrar edilebilir; büyük sayılar (maaş) edilemez.
