@@ -69,6 +69,8 @@ const METIN = {
     dogrulama: "Tarayıcı doğrulaması tamamlanamadı. Sayfayı yenileyip tekrar deneyin.",
     hak: (k, t) => `Soru hakkı ${k}/${t}`,
     hakUzun: (k, t) => `Kalan soru hakkı: ${t} sorudan ${k}`,
+    uzun: "Biraz uzun sürdü, hala deniyorum",
+    tekrar: "Tekrar dene",
   },
   en: {
     baslik: "Bora Koruyucu — AI twin",
@@ -93,6 +95,8 @@ const METIN = {
     dogrulama: "The browser check couldn't be completed. Please reload the page and try again.",
     hak: (k, t) => `Questions left ${k}/${t}`,
     hakUzun: (k, t) => `Questions left: ${k} of ${t}`,
+    uzun: "Taking a little longer, still trying",
+    tekrar: "Try again",
   },
 };
 
@@ -101,7 +105,10 @@ let gecmis = []; // { rol, icerik, imza? } — ikizin cevapları sunucunun imzas
 let oturum = null; // sunucunun verdiği iki saatlik oturum jetonu (yalnız bellekte)
 let dil = (navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en";
 let bekliyor = false;
-let siradaki = null; // cevap beklenirken gönderilen soru kaybolmasın, cevap gelince gitsin
+// Cevap beklenirken yazılan sorular (Bora'nın kararı 2026-11-23): her biri hemen balon olur ve sıraya girer, sırayla
+// gider; hiçbiri sessizce kaybolmaz (eskiden tek yer vardı, üçüncü soru ikincinin yerine geçiyordu).
+const kuyruk = []; // { soru, balon } — balon ziyaretçinin soru balonu; cevap hemen altına gelir
+const UZUN_MS = 8000; // cevap bundan uzun sürerse bekleme balonunda "hala deniyorum" yazar
 // Kalan soru hakkı (Bora'nın isteği 2026-11-20): yalnız sunucunun sayacından gelir, sayfa saymaz ve uydurmaz. İlk
 // cevaba kadar gizli: sohbet açılmadan "20/20" demek, IP'nin bugünkü hakkı azalmışsa yanlış olurdu.
 let hak = null; // { kalan, toplam, belirsiz? }
@@ -117,6 +124,7 @@ function hakiGoster() {
 
 // Sunucunun gönderdiği hak ancak tutarlıysa alınır; eski sunucu göndermez, sayaç gizli kalır. Sınır dolduysa (429
 // oturum/gunluk/genel) ve sunucu hakkı vermediyse, bilinen toplamla 0 gösterilir: sunucu "doldu" dedi.
+// Sayı alındıysa true döner (cevapsız soruda sunucu iade sonrası sayıyı gönderir; o zaman sayaç gizlenmez).
 function hakiAl(veri, durum) {
   const h = veri?.hak;
   const tamsayi = (n) => Number.isInteger(n) && n >= 0 && n <= 10000;
@@ -124,8 +132,9 @@ function hakiAl(veri, durum) {
     hak = { kalan: h.kalan, toplam: h.toplam };
   } else if (durum === 429 && hak && ["oturum", "gunluk", "genel"].includes(veri?.kod)) {
     hak = { kalan: 0, toplam: hak.toplam };
-  } else return;
+  } else return false;
   hakiGoster();
+  return true;
 }
 
 function diliUygula() {
@@ -147,11 +156,12 @@ function diliUygula() {
   }
 }
 
-function balon(sinif, metin) {
+// sonra verilirse balon onun hemen arkasına girer (sıradaki sorunun cevabı kendi sorusunun altına), yoksa sona.
+function balon(sinif, metin, sonra = null) {
   const d = document.createElement("div");
   d.className = "mesaj " + sinif;
   d.textContent = metin;
-  $("sohbet").append(d);
+  if (sonra) sonra.after(d); else $("sohbet").append(d);
   d.scrollIntoView({ behavior: "smooth", block: "end" });
   return d;
 }
@@ -296,26 +306,71 @@ async function sunucuyaSor(govde) {
   }
 }
 
-async function gonder(soru) {
+// Soru hemen balon olur ve sıraya girer; cevap beklenirken yazılan da (Bora'nın kararı 2026-11-23). Gönder düğmesi
+// beklerken kapanmaz: kapalı düğmede Enter formu göndermiyordu, beklerken yazılan soru hiç gidemiyordu.
+function gonder(soru) {
   soru = soru.trim();
   if (!soru) return;
-  if (bekliyor) { siradaki = soru; $("soru").value = ""; return; }
   $("oneriler")?.remove();
-  balon("ziyaretci", soru);
   $("soru").value = "";
+  kuyruk.push({ soru, balon: balon("ziyaretci", soru) });
+  sirayiIsle();
+}
 
+async function sirayiIsle() {
+  if (bekliyor) return; // sıradaki, eldeki cevap bitince gider
+  bekliyor = true;
+  try {
+    while (kuyruk.length) {
+      const is = kuyruk.shift();
+      try { await sor(is); } catch {} // sayfanın kendi hatası sıradakileri durdurmasın
+    }
+  } finally {
+    bekliyor = false;
+  }
+}
+
+// Hata balonunun altındaki "Tekrar dene" (Bora'nın kararı 2026-11-23): aynı soru, aynı soru balonuyla sıraya girer;
+// hata balonu ve ona bağlı düğmeler (e-posta düğmesi, açık kutu) kalkar, yeni cevap sorunun altına gelir. Sınır
+// dolduysa (oturum, günlük, genel) düğme çıkmaz: yeniden denemek aynı cevabı getirir.
+const TEKRARSIZ = ["oturum", "gunluk", "genel"];
+function tekrarDugmesi(is, hataBalonu) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "ilet tekrar";
+  b.dataset.m = "tekrar";
+  b.textContent = METIN[dil].tekrar;
+  b.onclick = () => {
+    let el = hataBalonu.nextElementSibling;
+    while (el && !el.classList.contains("mesaj")) { const s = el.nextElementSibling; el.remove(); el = s; }
+    hataBalonu.remove();
+    kuyruk.push(is);
+    sirayiIsle();
+  };
+  hataBalonu.after(b);
+}
+
+async function sor(is) {
+  const { soru } = is;
   if (gecmis.filter((m) => m.rol === "user").length >= OTURUM_SINIRI) {
-    balon("ikiz", METIN[dil].oturum);
+    balon("ikiz", METIN[dil].oturum, is.balon);
     return;
   }
   gecmis.push({ rol: "user", icerik: soru });
 
-  bekliyor = true; $("gonder").disabled = true;
-  const yaziyor = balon("ikiz", "");
+  const yaziyor = balon("ikiz", "", is.balon);
   const nokta = document.createElement("span");
   nokta.className = "yaziyor";
   nokta.append(...[0, 1, 2].map(() => document.createElement("i")));
   yaziyor.replaceChildren(nokta);
+  // Cevap 8 sn'yi geçince ziyaretçi sayfanın asılmadığını bilsin; dil değişirse data-m ile o da çevrilir.
+  const uzun = setTimeout(() => {
+    const s = document.createElement("span");
+    s.className = "uzun";
+    s.dataset.m = "uzun";
+    s.textContent = METIN[dil].uzun;
+    yaziyor.append(s);
+  }, UZUN_MS);
 
   try {
     const govde = () => ({ mesajlar: gecmis.slice(-8), dil, ...(oturum ? { oturum } : {}), ...(DAVET ? { davet: DAVET } : {}),
@@ -336,10 +391,10 @@ async function gonder(soru) {
       y = await sunucuyaSor(govde());
     }
     if (y.veri.oturum) oturum = y.veri.oturum;
-    hakiAl(y.veri, y.durum);
+    const hakGeldi = hakiAl(y.veri, y.durum);
     if (y.durum === 429) throw new Error(y.veri.kod || "hiz");
     if (y.durum === 401) throw new Error("dogrulama");
-    if (y.durum !== 200 || !y.veri.cevap) throw Object.assign(new Error("hata"), { durum: y.durum });
+    if (y.durum !== 200 || !y.veri.cevap) throw Object.assign(new Error("hata"), { durum: y.durum, hakGeldi });
     yaziyor.textContent = y.veri.cevap;
     gecmis.push({ rol: "assistant", icerik: y.veri.cevap, ...(y.veri.imza ? { imza: y.veri.imza } : {}) });
     iletBaglantisi(soru, yaziyor, y.veri);
@@ -354,15 +409,17 @@ async function gonder(soru) {
     else olay("sunucu", { ayrinti: "istemci" }); // sayfanın kendi hatası, ağ değil
     yaziyor.textContent = METIN[dil][e.message] || METIN[dil].hata;
     yaziyor.classList.add("hata");
-    // Sunucu hatasında ya da ağ kopunca soru sayılmış olabilir, olmayabilir: sayı bilinmiyor, sayaç gizlenir (sıradaki
-    // cevap doğrusunu getirir). Hız ve doğrulama reddi sayaca varmadan döner, sınır cevabı sayıyı kendi getirir.
-    if (hak && !["hiz", "dogrulama", "oturum", "gunluk", "genel"].includes(e.message)) { hak = { ...hak, belirsiz: true }; hakiGoster(); }
+    // Cevapsız soruda sunucu oturumun hakkını geri verip doğru sayıyı gönderir (Bora'nın kararı 2026-11-23). Sayı
+    // gelmediyse (ağ koptu, eski sunucu) soru sayılmış olabilir, olmayabilir: sayaç gizlenir, sıradaki cevap doğrusunu
+    // getirir. Hız ve doğrulama reddi sayaca varmadan döner, sınır cevabı sayıyı kendi getirir.
+    if (hak && !e.hakGeldi && !["hiz", "dogrulama", ...TEKRARSIZ].includes(e.message)) { hak = { ...hak, belirsiz: true }; hakiGoster(); }
     gecmis.pop(); // cevapsız soru geçmişte kalmasın
     iletBaglantisi(soru, yaziyor); // ikiz cevap veremese de işveren soruyu Bora'ya iletebilsin
+    if (!TEKRARSIZ.includes(e.message)) tekrarDugmesi(is, yaziyor); // e-posta düğmesinin üstünde, balonun hemen altında
   } finally {
-    bekliyor = false; $("gonder").disabled = false; $("soru").focus();
+    clearTimeout(uzun);
+    $("soru").focus();
     $("sohbet").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "end" });
-    if (siradaki) { const s = siradaki; siradaki = null; gonder(s); }
   }
 }
 

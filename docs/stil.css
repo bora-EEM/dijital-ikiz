@@ -59,6 +59,8 @@ footer .eposta-kutu { margin-top: 10px; }
 .yaziyor { display: inline-flex; gap: 5px; }
 .yaziyor i { width: 7px; height: 7px; border-radius: 50%; background: var(--soluk); animation: zipla 1s infinite ease-in-out; }
 .yaziyor i:nth-child(2) { animation-delay: .15s; } .yaziyor i:nth-child(3) { animation-delay: .3s; }
+/* Cevap 8 sn'yi geçince noktaların yanında çıkan yazı (2026-11-23). */
+.yaziyor + .uzun { margin-left: 10px; color: var(--soluk); font-size: 14px; }
 @keyframes zipla { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 
 /* Yazı kutusu kayan mesajları lacivertle örter; ışık o örtünün üstünde, maskeyle aynı ölçüde yeniden yakılır:

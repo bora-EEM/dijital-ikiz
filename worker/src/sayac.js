@@ -176,6 +176,11 @@ export async function sayacIslem(depo, env, istek) {
         if (istek.oturum) {
           await depo.put(`o:${istek.oturum}`, oturumSayisi + 1);
           hak = { kalan: Math.max(0, s.oturumSoru - (oturumSayisi + 1)), toplam: s.oturumSoru };
+          // Fiş: cevap gelmezse oturumun hakkı bununla, bir kez geri verilir ("iade"). Fiş yalnız sayılmış istekte
+          // açılır ve yalnız sunucu kodunda kalır (ziyaretçiye gitmez); gün değişince öbür sayaçlarla silinir.
+          const fis = crypto.randomUUID();
+          await depo.put(`f:${fis}`, istek.oturum);
+          hak.fis = fis;
         }
         // Oturumun ilk sorusu "sohbet" sayılır: kaç sohbet açıldı, kaç soru soruldu.
         await istArtir(depo, gun, [[`soru${ek}`], ...(istek.oturum && !oturumSayisi ? [[`sohbet${ek}`]] : [])]);
@@ -188,6 +193,18 @@ export async function sayacIslem(depo, env, istek) {
       const butceDoldu = usd + rezerve > s.gunlukButceUsd;
       if (!butceDoldu && rezerve) await depo.put("usd", usd + rezerve);
       return { tamam: true, butceDoldu, rezerve: butceDoldu ? 0 : rezerve, ...hak };
+    }
+    case "iade": {
+      // Cevap gelmeyen soruda (bütün yuvalar denendi, cevap yok) yalnız oturumun (sohbetin) hakkı geri verilir
+      // (Bora'nın kararı 2026-11-23). IP, havuz, davet kodu sayacı ve harcama aynen kalır: cevapsız istekle sonsuz
+      // deneme yapılamaz, IP sınırında durur. Fiş tek kullanımlık ve oturuma bağlı: çift iade yok, sayaç eksiye inmez.
+      const fis = String(istek.fis || "");
+      const sahibi = /^[0-9a-f-]{36}$/.test(fis) ? await depo.get(`f:${fis}`) : undefined;
+      if (!sahibi || sahibi !== istek.oturum) return { tamam: false, neden: "fis yok" };
+      await depo.delete([`f:${fis}`]);
+      const n = await al(`o:${sahibi}`);
+      if (n > 0) await depo.put(`o:${sahibi}`, n - 1);
+      return { tamam: true, kalan: Math.max(0, s.oturumSoru - Math.max(0, n - 1)), toplam: s.oturumSoru };
     }
     case "ziyaret": {
       // Sayfa açılışı (sayfa iletişim adresini isterken; doğrulamasız). Yalnız toplam, havuz başına günlük tavanla.

@@ -290,8 +290,7 @@ export async function istegiIsle(istek, env, ctx) {
     return json({ hata: GENEL_HATA }, 503, cors);
   }
   // Ziyaretçinin kalan soru hakkı (sayfadaki sayaç): oturumun gerçek kalanı, yalnız iki sayı; sınavda yok. Cevapta ve
-  // sınır cevabında (429) gider. Model düşünce giden hata gövdesi yayında tek cümle kalır (hak yok); sayfa o zaman
-  // sayacı gizler, sıradaki cevap doğrusunu getirir.
+  // sınır cevabında (429) gider. Model düşünce hata gövdesi tek cümle ve iade sonrası kalan hak taşır (aşağıda).
   const hak = !sinav && Number.isInteger(izin.kalan) && Number.isInteger(izin.toplam)
     ? { hak: { kalan: izin.kalan, toplam: izin.toplam } } : {};
   if (!izin.tamam) return json({ hata: SINIR_METNI[izin.kod] || GENEL_HATA, kod: izin.kod, ...hak }, 429, cors);
@@ -340,6 +339,23 @@ export async function istegiIsle(istek, env, ctx) {
     if (ctx?.waitUntil) ctx.waitUntil(kayit);
     else await kayit;
   };
+  // Cevap gelmeyen soru (Bora'nın kararı 2026-11-23): yalnız oturumun hakkı geri verilir (sayac.js "iade"); IP, havuz,
+  // davet kodu ve harcama sayılmış kalır. Hata gövdesi iade sonrası kalan hakkı ve yeni oturum jetonunu taşır: sayfa
+  // doğru sayıyı gösterir, "Tekrar dene" aynı oturumla gider (bot doğrulaması baştan istenmez). İade düşerse hak gitmez,
+  // sayfa sayacı gizler. Sınavın oturumu ve fişi yok: iade yok.
+  const cevapsizGovde = async () => {
+    const ek = yeniJeton ? { oturum: yeniJeton } : {};
+    if (sinav || !izin.fis) return ek;
+    try {
+      const r = await sayacaSor(env, { islem: "iade", fis: izin.fis, oturum });
+      if (!r?.tamam) console.error(`soru hakkı geri verilmedi: ${r?.neden}`);
+      return r?.tamam && Number.isInteger(r.kalan) && Number.isInteger(r.toplam)
+        ? { ...ek, hak: { kalan: r.kalan, toplam: r.toplam } } : ek;
+    } catch (e) {
+      console.error(`soru hakkı geri verilemedi: ${e.message}`);
+      return ek;
+    }
+  };
   let sonuc;
   try {
     sonuc = await is;
@@ -347,14 +363,16 @@ export async function istegiIsle(istek, env, ctx) {
     console.error(`cevaplanamadı: ${e.message}`);
     if (!ctx?.waitUntil) await odesme;
     await oturumaYaz({ cevapsiz: true, ...olcum() });
-    return json(gelistirme ? { hata: GENEL_HATA, ayrinti: e.message } : { hata: GENEL_HATA }, 503, cors);
+    const ek = await cevapsizGovde();
+    return json(gelistirme ? { hata: GENEL_HATA, ayrinti: e.message, ...ek } : { hata: GENEL_HATA, ...ek }, 503, cors);
   }
   if (!ctx?.waitUntil) await odesme;
   if (sonuc.durum !== 200) {
     await oturumaYaz({ cevapsiz: true, ...olcum(sonuc) });
     console.error(`cevap yok: ${sonuc.hata} ${JSON.stringify(sonuc.denemeler)}`);
+    const ek = await cevapsizGovde();
     // Yayında ziyaretçi iç ayrıntı görmez ("İletişim adresi ayarlanmadı." gibi): genel cümle gider.
-    return json(gelistirme ? { hata: sonuc.hata, denemeler: sonuc.denemeler } : { hata: GENEL_HATA }, sonuc.durum, cors);
+    return json(gelistirme ? { hata: sonuc.hata, denemeler: sonuc.denemeler, ...ek } : { hata: GENEL_HATA, ...ek }, sonuc.durum, cors);
   }
 
   // İşverenin, ikizin sorularına cevabı (Y): ziyaretçiye "kaydettim" ancak kayıt gerçekten açıldıysa denir, bu yüzden

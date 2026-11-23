@@ -116,7 +116,7 @@ test("kapı: davetli ziyaretçiye de doğru sayı gider (havuzu ayrı, kural ayn
   } finally { geri(); }
 });
 
-test("kapı: model düşünce hata gövdesi tek cümle (hak yok), soru yine sayılır; sonraki cevap doğru sayıyı getirir; sınavda hak yok", async () => {
+test("kapı: model düşünce hata gövdesi tek cümle, oturumun hakkı geri verilir (Bora 2026-11-23); IP'de sayılır; sınavda hak yok", async () => {
   const env = ortam({ OTURUM_SORU: "5" });
   let oturum;
   const geri = sahteAg({ modelDussun: true });
@@ -124,15 +124,15 @@ test("kapı: model düşünce hata gövdesi tek cümle (hak yok), soru yine say�
     const y = await istegiIsle(istek({ dogrulama: "jeton" }), env);
     assert.notEqual(y.status, 200);
     const v = await y.json();
-    assert.equal("hak" in v, false);
+    // Cevap gelmedi: oturumun hakkı iade edildi (5/5), jeton döner (tekrar deneme yeniden doğrulama istemez).
+    assert.deepEqual(v.hak, { kalan: 5, toplam: 5 });
+    assert.equal(typeof v.oturum, "string");
     oturum = v.oturum;
   } finally { geri(); }
   const geri2 = sahteAg();
   try {
-    // Hata gövdesi oturum jetonu taşımaz: sayfa yeniden doğrular, yeni oturum açılır (oturumun 4 hakkı kalır).
-    // Düşen soru IP sayacında durur (2); kalanı yalnız oturum belirler.
-    assert.equal(oturum, undefined);
-    const v = await (await istegiIsle(istek({ dogrulama: "jeton" }), env)).json();
+    // Aynı oturumla ikinci soru cevap alır: oturumun 4 hakkı kalır. Düşen soru IP sayacında durur (2).
+    const v = await (await istegiIsle(istek({ oturum }), env)).json();
     assert.deepEqual(v.hak, { kalan: 4, toplam: 5 });
     assert.equal(await env.__depo.get("ip:203.0.113.7"), 2);
     const sinavEnv = ortam({ SINAV_ANAHTARI: "sinav-anahtari-ornek" });
