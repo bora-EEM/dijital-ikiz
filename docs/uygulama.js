@@ -323,7 +323,11 @@ async function sirayiIsle() {
   try {
     while (kuyruk.length) {
       const is = kuyruk.shift();
-      try { await sor(is); } catch {} // sayfanın kendi hatası sıradakileri durdurmasın
+      // Sayfanın kendi hatası sıradakileri durdurmasın; sessiz de kalmasın: bekleme balonu hataya döner, kayda düşer.
+      try { await sor(is); } catch {
+        olay("sunucu", { ayrinti: "istemci" });
+        if (is.bekleme) { is.bekleme.textContent = METIN[dil].hata; is.bekleme.classList.add("hata"); }
+      }
     }
   } finally {
     bekliyor = false;
@@ -331,7 +335,9 @@ async function sirayiIsle() {
 }
 
 // Hata balonunun altındaki "Tekrar dene" (Bora'nın kararı 2026-11-23): aynı soru, aynı soru balonuyla sıraya girer;
-// hata balonu ve ona bağlı düğmeler (e-posta düğmesi, açık kutu) kalkar, yeni cevap sorunun altına gelir. Sınır
+// hata balonu ve ona bağlı düğmeler (e-posta düğmesi, açık kutu) kalkar, yeni cevap sorunun altına gelir. Arada başka
+// soru sorulduysa soru balonu sona taşınır: ekrandaki sıra ile sunucuya giden geçmiş hep aynı kalır (inceleme
+// 2026-11-25; yoksa takip sorusu yanlış konuya bağlanıyordu). Bekleme noktaları hemen çıkar, sıra beklense de. Sınır
 // dolduysa (oturum, günlük, genel) düğme çıkmaz: yeniden denemek aynı cevabı getirir.
 const TEKRARSIZ = ["oturum", "gunluk", "genel"];
 function tekrarDugmesi(is, hataBalonu) {
@@ -344,25 +350,33 @@ function tekrarDugmesi(is, hataBalonu) {
     let el = hataBalonu.nextElementSibling;
     while (el && !el.classList.contains("mesaj")) { const s = el.nextElementSibling; el.remove(); el = s; }
     hataBalonu.remove();
+    if (is.balon.nextElementSibling) $("sohbet").append(is.balon);
+    is.bekleme = beklemeBalonu(is);
     kuyruk.push(is);
     sirayiIsle();
   };
   hataBalonu.after(b);
 }
 
-async function sor(is) {
-  const { soru } = is;
-  if (gecmis.filter((m) => m.rol === "user").length >= OTURUM_SINIRI) {
-    balon("ikiz", METIN[dil].oturum, is.balon);
-    return;
-  }
-  gecmis.push({ rol: "user", icerik: soru });
-
+function beklemeBalonu(is) {
   const yaziyor = balon("ikiz", "", is.balon);
   const nokta = document.createElement("span");
   nokta.className = "yaziyor";
   nokta.append(...[0, 1, 2].map(() => document.createElement("i")));
   yaziyor.replaceChildren(nokta);
+  return yaziyor;
+}
+
+async function sor(is) {
+  const { soru } = is;
+  if (gecmis.filter((m) => m.rol === "user").length >= OTURUM_SINIRI) {
+    if (is.bekleme) is.bekleme.textContent = METIN[dil].oturum; // "Tekrar dene"den gelen sorunun bekleme balonu
+    else balon("ikiz", METIN[dil].oturum, is.balon);
+    return;
+  }
+  gecmis.push({ rol: "user", icerik: soru });
+
+  const yaziyor = is.bekleme = is.bekleme || beklemeBalonu(is);
   // Cevap 8 sn'yi geçince ziyaretçi sayfanın asılmadığını bilsin; dil değişirse data-m ile o da çevrilir.
   const uzun = setTimeout(() => {
     const s = document.createElement("span");
@@ -419,7 +433,8 @@ async function sor(is) {
   } finally {
     clearTimeout(uzun);
     $("soru").focus();
-    $("sohbet").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Sırada soru varken en alttaki soruya değil yeni cevaba kaydır.
+    (kuyruk.length ? yaziyor : $("sohbet").lastElementChild)?.scrollIntoView({ behavior: "smooth", block: "end" });
   }
 }
 

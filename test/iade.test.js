@@ -58,6 +58,21 @@ test("sayaç: başka oturumun fişi, uydurma fiş ve reddedilen istek iade açma
   assert.equal("fis" in sinav, false);
 });
 
+test("sayaç: oturum başına iade tavanı; tavandan sonra hak düşer, kalan sayı yine doğru gelir, başka oturum etkilenmez", async () => {
+  const depo = bellekDeposu();
+  const env = { OTURUM_SORU: "20", IP_GUNLUK: "60" };
+  const dene = async (oturum, ip) => {
+    const r = await sayacIslem(depo, env, { islem: "izin", ip, oturum });
+    return sayacIslem(depo, env, { islem: "iade", fis: r.fis, oturum });
+  };
+  for (let i = 0; i < 5; i++) assert.equal((await dene("o1", `ip${i}`)).kalan, 20);
+  const alti = await dene("o1", "ip9"); // başka ağdan gelse de tavan oturumun
+  assert.deepEqual([alti.tamam, alti.neden, alti.kalan, alti.toplam], [false, "iade tavanı", 19, 20]);
+  assert.equal(await depo.get("o:o1"), 1);
+  assert.equal((await dene("o2", "ip9")).tamam, true);
+  assert.equal((await depo.list({ prefix: "f:" })).size, 0);
+});
+
 // --- Kapı: /api/sohbet ----------------------------------------------------------------------------------------
 const istek = (govde, basliklar = {}) => new Request("http://x/api/sohbet", {
   method: "POST",
@@ -122,6 +137,17 @@ test("kapı: cevaplanan soru iade edilmez; araya giren cevapsız soru yalnız ke
   } finally { geri(); }
   assert.deepEqual(await oturumSayaclari(env.__depo), [1]);
   assert.equal(await env.__depo.get("ip:203.0.113.9"), 2);
+});
+
+test("kapı: iade tavanı dolunca cevapsız soru haktan düşer, sayfaya doğru kalan gider", async () => {
+  const geri = sahteAg({ modelDussun: true });
+  try {
+    const env = ortam({ OTURUM_IADE: "1" });
+    const v1 = await (await istegiIsle(istek({ dogrulama: "jeton" }), env)).json();
+    assert.deepEqual(v1.hak, { kalan: 20, toplam: 20 });
+    const v2 = await (await istegiIsle(istek({ oturum: v1.oturum }), env)).json();
+    assert.deepEqual(v2.hak, { kalan: 19, toplam: 20 });
+  } finally { geri(); }
 });
 
 test("kapı: davetli cevapsız soruda kod sayacı ve davet havuzu sayılı kalır", async () => {

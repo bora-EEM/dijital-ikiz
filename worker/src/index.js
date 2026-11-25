@@ -144,7 +144,7 @@ export async function istegiIsle(istek, env, ctx) {
     // örneği çoğu zaman soğuktur ve ilk soru GitHub okumasını da bekliyordu. Önbellek tazeyse ağa gidilmez; hata
     // bilgiyiAl'da günlüğe yazılır, adres cevabını etkilemez. Açılış başına en çok bir okuma, önbellek süresince sıfır.
     if (!env.BILGI_METNI && env.GITHUB_TOKEN && env.BILGI_DEPO) {
-      const isinma = bilgiyiAl(env).catch(() => {});
+      const isinma = bilgiyiAl(env, { yedegiBekle: true }).catch(() => {});
       if (ctx?.waitUntil) ctx.waitUntil(isinma);
     }
     return json({ eposta: env.ILETISIM_EPOSTA }, 200, cors);
@@ -349,7 +349,8 @@ export async function istegiIsle(istek, env, ctx) {
     try {
       const r = await sayacaSor(env, { islem: "iade", fis: izin.fis, oturum });
       if (!r?.tamam) console.error(`soru hakkı geri verilmedi: ${r?.neden}`);
-      return r?.tamam && Number.isInteger(r.kalan) && Number.isInteger(r.toplam)
+      // İade tavanı dolduysa hak dönmez ama kalan sayı yine doğrudur: sayfa onu gösterir.
+      return Number.isInteger(r?.kalan) && Number.isInteger(r?.toplam)
         ? { ...ek, hak: { kalan: r.kalan, toplam: r.toplam } } : ek;
     } catch (e) {
       console.error(`soru hakkı geri verilemedi: ${e.message}`);

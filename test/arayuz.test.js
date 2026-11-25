@@ -245,3 +245,24 @@ test("hata: sayı gelmeyen 503'te sayaç gizlenir; sınır dolunca 'Tekrar dene'
   assert.equal(s.sohbet.children.filter((e) => e.classList.contains("tekrar")).length, 1, "sınır cevabında tekrar düğmesi yok");
   assert.equal(s.ids.hak.textContent, "Soru hakkı 0/20");
 });
+
+test("tekrar: arada başka soru sorulduysa soru balonu sona taşınır; ekrandaki sıra giden geçmişle aynı", async () => {
+  const s = sayfaKur();
+  await s.sor("Birinci?");
+  s.istekler[0].cevapla(503, { hata: "x", hak: { kalan: 20, toplam: 20 } });
+  await s.ilerlet(0);
+  await s.sor("Ikinci?");
+  s.istekler[1].cevapla(200, cevap("Iki.", 19));
+  await s.ilerlet(0);
+  await s.sor("Ucuncu?"); // cevap beklerken tekrar dene
+  s.sohbet.children.find((e) => e.classList.contains("tekrar")).onclick();
+  await s.ilerlet(0);
+  const mesajlar = () => s.sohbet.children.filter((e) => e.classList.contains("mesaj")).map((e) => e.textContent);
+  assert.deepEqual(mesajlar(), ["Ikinci?", "Iki.", "Ucuncu?", "", "Birinci?", ""], "bekleme noktaları hemen çıkar");
+  s.istekler[2].cevapla(200, cevap("Uc.", 18));
+  await s.ilerlet(0);
+  assert.deepEqual(s.istekler[3].govde.mesajlar.map((m) => m.icerik), ["Ikinci?", "Iki.", "Ucuncu?", "Uc.", "Birinci?"]);
+  s.istekler[3].cevapla(200, cevap("Bir.", 17));
+  await s.ilerlet(0);
+  assert.deepEqual(mesajlar(), ["Ikinci?", "Iki.", "Ucuncu?", "Uc.", "Birinci?", "Bir."]);
+});

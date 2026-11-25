@@ -1,5 +1,5 @@
 // Bilgi dosyasının ısınması (2026-11-22): sayfa açılışı (GET /api/iletisim) bilgiyi arka planda alır, ilk soru GitHub'ı
-// beklemez; aynı anda gelen sorular tek okumayı paylaşır. Ağ sahte.
+// beklemez; istekler birbirinin okumasına bağlanmaz. Ağ sahte.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { istegiIsle } from "../worker/src/index.js";
@@ -42,14 +42,45 @@ test("GitHub düşükken ısınma adres cevabını bozmaz, hata yutulur", async 
   } finally { ag.geriAl(); }
 });
 
-test("soğuk örnekte aynı anda gelen 5 soru tek GitHub okumasını paylaşır", async () => {
+test("askıda kalan bir okuma öbür soruları askıda bırakmaz", async () => {
   const ag = sahteAg();
+  const sahte = globalThis.fetch;
+  let ilk = true;
+  globalThis.fetch = (url, s) => {
+    if (String(url).includes("api.github.com") && ilk) { ilk = false; return new Promise(() => {}); } // ölen isteğin okuması
+    return sahte(url, s);
+  };
   try {
     const env = ortam();
-    const s = await Promise.all(Array.from({ length: 5 }, () => cevapla([{ role: "user", content: "Kendini tanıtır mısın?" }], env)));
-    assert.deepEqual(s.map((x) => x.durum), [200, 200, 200, 200, 200]);
-    assert.equal(ag.sayim.github, 1);
-  } finally { ag.geriAl(); }
+    await ac(env, { waitUntil() {} }); // ısınma askıda kaldı
+    const s = await Promise.race([cevapla([{ role: "user", content: "Kendini tanıtır mısın?" }], env), bekle(1000)]);
+    assert.equal(s?.durum, 200);
+  } finally { globalThis.fetch = sahte; ag.geriAl(); }
+});
+
+test("ısınma kalıcı yedeği yazmadan bitmez; yazılamayan yedek sonraki okumada yinelenir", async () => {
+  const ag = sahteAg();
+  const gercekSaat = Date.now;
+  try {
+    Date.now = () => gercekSaat() + 3_600_000; // önbellek bayat
+    const depo = bellekDeposu();
+    let dusuk = true, yazma = 0;
+    const SAYAC = { idFromName: (a) => a, get: () => ({ fetch: async (_, s) => {
+      const g = JSON.parse(s.body);
+      if (g.islem === "bilgiYaz") { yazma++; await bekle(30); if (dusuk) return new Response("", { status: 500 }); await depo.put("bilgi", g.metin); }
+      return new Response(JSON.stringify({ tamam: true }));
+    } }) };
+    const yeni = "## Kimim\n" + "Yeni bilgi satırı. ".repeat(150);
+    const sahte = globalThis.fetch;
+    globalThis.fetch = (url, s) => (String(url).includes("api.github.com") ? Promise.resolve(new Response(yeni)) : sahte(url, s));
+    const isin = async () => { const isler = []; await ac(ortam({ SAYAC }), { waitUntil: (p) => isler.push(p) }); await Promise.all(isler); };
+    await isin();
+    assert.deepEqual([yazma, await depo.get("bilgi")], [1, undefined]);
+    dusuk = false;
+    Date.now = () => gercekSaat() + 7_200_000;
+    await isin();
+    assert.deepEqual([yazma, await depo.get("bilgi")], [2, yeni]);
+  } finally { Date.now = gercekSaat; ag.geriAl(); }
 });
 
 test("ısınmış örnekte ilk soru GitHub'a gitmez; yerel bilgiyle (BILGI_METNI) ısınma hiç çalışmaz", async () => {

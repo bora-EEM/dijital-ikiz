@@ -23,6 +23,7 @@ export const VARSAYILAN = {
   ipGunluk: 60,        // aynı IP (IPv6'da /64) gün başına
   ipGunlukDavet: 150,  // sunucunun doğruladığı geçerli kodla gelen aynı IP gün başına (Bora'nın kararı 2026-11-21)
   oturumSoru: 20,      // bir oturum (bot doğrulamasından geçmiş bir sayfa açılışı)
+  oturumIade: 5,       // bir oturuma gün başına en çok bu kadar soru hakkı geri verilir (cevapsız soruda)
   gunlukKayit: 30,     // gün başına en çok bu kadar "cevaplanamadı" issue'su
   gunlukIsverenCevabi: 10, // işverenin, ikizin sorularına cevabı: ayrı tavan (bu yol bilinmeyen soruların hakkını yiyemez)
   oturumIsverenCevabi: 2,  // bir oturumdan en çok bu kadar işveren cevabı
@@ -42,6 +43,7 @@ export function sinirlar(env = {}) {
     ipGunluk: sayi(env.IP_GUNLUK, VARSAYILAN.ipGunluk),
     ipGunlukDavet: sayi(env.IP_GUNLUK_DAVET, VARSAYILAN.ipGunlukDavet),
     oturumSoru: sayi(env.OTURUM_SORU, VARSAYILAN.oturumSoru),
+    oturumIade: sayi(env.OTURUM_IADE, VARSAYILAN.oturumIade),
     gunlukKayit: sayi(env.GUNLUK_KAYIT, VARSAYILAN.gunlukKayit),
     gunlukIsverenCevabi: sayi(env.GUNLUK_ISVEREN_CEVABI, VARSAYILAN.gunlukIsverenCevabi),
     oturumIsverenCevabi: sayi(env.OTURUM_ISVEREN_CEVABI, VARSAYILAN.oturumIsverenCevabi),
@@ -53,8 +55,8 @@ const bugun = () => new Date().toISOString().slice(0, 10);
 const IST_GUN = 180;
 const ACILIS_TAVANI = 1000; // havuz başına günlük; aşılınca sayılmaz, sayfa "≥" gösterir
 const OTURUM_GUN = 14;
-// Oturum başına en çok bu kadar soru-cevap (oturum soru sınırı günde 20; gece yarısını aşan oturum 40'a çıkabilir,
-// fazlası "kesik" sayılır, sayfada görünür). SQLite tabanlı Durable Object'te değer sınırı 2 MB, 30 kayıt ~160 KB.
+// Oturum başına en çok bu kadar soru-cevap (oturum soru sınırı günde 20, cevapsız kalıp geri verilen en çok 5
+// soruyla 25; gece yarısını aşan oturum 50'ye çıkabilir, fazlası "kesik" sayılır, sayfada görünür). SQLite tabanlı Durable Object'te değer sınırı 2 MB, 30 kayıt ~160 KB.
 const OTURUM_MESAJ = 30;
 const SORU_UZUNLUK = 600, CEVAP_UZUNLUK = 2000;
 // Açılış başına en çok bu kadar sorun kaydı; olay adları sabit listeden, ayrıntı kısa kod.
@@ -203,6 +205,11 @@ export async function sayacIslem(depo, env, istek) {
       if (!sahibi || sahibi !== istek.oturum) return { tamam: false, neden: "fis yok" };
       await depo.delete([`f:${fis}`]);
       const n = await al(`o:${sahibi}`);
+      // Oturum başına tavan (inceleme 2026-11-25): tavansız iadede tek bot doğrulamasıyla alınan oturum, modeller düşükken
+      // birçok ağdan kullanılıp ortak havuzu bitirebilirdi. Tavandan sonra cevapsız soru da haktan düşer.
+      const iadeSayisi = await al(`oi:${sahibi}`);
+      if (iadeSayisi >= s.oturumIade) return { tamam: false, neden: "iade tavanı", kalan: Math.max(0, s.oturumSoru - n), toplam: s.oturumSoru };
+      await depo.put(`oi:${sahibi}`, iadeSayisi + 1);
       if (n > 0) await depo.put(`o:${sahibi}`, n - 1);
       return { tamam: true, kalan: Math.max(0, s.oturumSoru - Math.max(0, n - 1)), toplam: s.oturumSoru };
     }

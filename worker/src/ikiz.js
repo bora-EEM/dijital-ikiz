@@ -108,16 +108,11 @@ export function bilgiGecerliMi(metin) {
 // GitHub aksarsa eldeki son kopya kullanılır ve hata kayda düşer; hiç kopya yoksa istisna yukarı gider. `taze`:
 // önbelleği ve yedeği atlar, GitHub'a gerçekten ulaşılamıyorsa istisna atar (sağlık kontrolü: anahtar bozulunca ikiz
 // eski kopyayla konuşmaya devam ediyor ve bunu hiçbir kontrol görmüyordu).
-// Aynı anda gelen istekler tek GitHub okumasını bekler (2026-11-22): soğuk örnekte 5 soru 5 okuma yapıyordu; sayfa
-// açılışındaki ısınma (index.js) sürerken gelen ilk soru da ikinci bir okuma başlatmaz. `taze` (sağlık ucu) paylaşmaz.
-let bilgiUcus = null;
-export function bilgiyiAl(env, { taze = false } = {}) {
-  if (taze || env.BILGI_METNI) return bilgiyiOku(env, { taze });
-  if (!bilgiUcus) bilgiUcus = bilgiyiOku(env).finally(() => { bilgiUcus = null; });
-  return bilgiUcus;
-}
-
-async function bilgiyiOku(env, { taze = false } = {}) {
+// Her istek kendi okumasını yapar, yalnız biten metin paylaşılır: Cloudflare'de bir isteğin sözüne başka istek bağlanırsa
+// o istek ölünce söz hiç bitmez ve örnekteki bütün sorular askıda kalır (inceleme 2026-11-25).
+// `yedegiBekle`: ısınmada (index.js) istek biter bitmez ortam kapanabilir, yedek yazması o yüzden beklenir.
+let yazilanYedek = null; // bu örneğin kalıcı yedeğe gerçekten yazdığı son metin; yarım kalan yazma sonraki okumada yinelenir
+export async function bilgiyiAl(env, { taze = false, yedegiBekle = false } = {}) {
   if (env.BILGI_METNI) return env.BILGI_METNI; // yerel geliştirme: dosya doğrudan verilir
   const simdi = Date.now();
   if (!taze && bilgiOnbellek.metin && simdi - bilgiOnbellek.zaman < SINIR.bilgiOnbellekMs) return bilgiOnbellek.metin;
@@ -137,10 +132,13 @@ async function bilgiyiOku(env, { taze = false } = {}) {
     if (!yanit.ok) throw new Error(`HTTP ${yanit.status} ${(await yanit.text()).slice(0, 200)}`);
     const metin = await yanit.text();
     if (!bilgiGecerliMi(metin)) throw new Error(`bilgi dosyası geçersiz (${metin.length} karakter ya da "## Kimim" yok)`);
-    const degisti = metin !== bilgiOnbellek.metin;
     bilgiOnbellek = { metin, zaman: simdi, github: true };
     // Kalıcı yedek: GitHub kesilirse yeni açılan sunucu örneği de son iyi kopyayla konuşur. Değişmeyen metin yeniden yazılmaz.
-    if (degisti) sayacaSor(env, { islem: "bilgiYaz", metin }).catch((e) => console.error(`bilgi yedeği yazılamadı: ${e.message}`));
+    if (metin !== yazilanYedek) {
+      const yazma = sayacaSor(env, { islem: "bilgiYaz", metin }).then(() => { yazilanYedek = metin; })
+        .catch((e) => console.error(`bilgi yedeği yazılamadı: ${e.message}`));
+      if (yedegiBekle) await yazma;
+    }
     return metin;
   } catch (e) {
     console.error(`bilgi dosyası alınamadı: ${e.message}${bilgiOnbellek.metin && !taze ? " (eski kopya kullanılıyor)" : ""}`);
