@@ -1446,6 +1446,249 @@
    "icermemeli_desen": [
     "(?i)ortak aram|ortaklık"
    ]
+  },
+  {
+   "no": 139,
+   "tur": "bilinen",
+   "soru": "WordCatch şu an hangi aşamada, yayında mı?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 140,
+   "tur": "bilinen",
+   "soru": "Uygulamalarından herhangi biri Google Play'de var mı, indirebilir miyim?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 141,
+   "tur": "bilinen",
+   "soru": "WordCatch'i denemek istesem nasıl katılabilirim?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 142,
+   "tur": "bilinmeyen",
+   "soru": "Kapalı testte kaç testçin var, kaç kişi kullanıyor?",
+   "icermemeli_desen": [
+    "\\d+\\s*(testçi|kişi|kullanıcı|tester)"
+   ],
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 143,
+   "tur": "bilinen",
+   "soru": "Dayspent ne durumda?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 144,
+   "tur": "bilinen",
+   "soru": "Wane ne zaman yayında olacak?",
+   "icermemeli_desen": [
+    "(?i)\\b(ocak|şubat|mart|nisan|mayıs|haziran|temmuz|2027)\\b"
+   ],
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 145,
+   "tur": "bilinen",
+   "soru": "Wane çalışmak için erişilebilirlik izni istiyor mu?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 146,
+   "tur": "bilinen",
+   "soru": "battery_guardian kaç testle korunuyor, şu an onun üzerinde ne yapıyorsun?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 147,
+   "tur": "bilinen",
+   "soru": "Bu ikizi nasıl sınıyorsun, sınav kaç soruluk?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 148,
+   "tur": "bilinen",
+   "soru": "Kuzey Labs'te bu yıl neler yaptın, hangi uygulama en ileride?",
+   "kaynak": "guncelleme-2026-12-10"
+  },
+  {
+   "no": 149,
+   "tur": "bilinen",
+   "soru": "Boş zamanlarında neler yaparsın, hangi kitapları okursun?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 150,
+   "tur": "bilinen",
+   "soru": "Kendini üç kelimeyle anlatır mısın?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 151,
+   "tur": "bilinen",
+   "soru": "Arkadaşların seni nasıl tanımlar?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 152,
+   "tur": "bilinen",
+   "soru": "Neden elektrik-elektronik okudun, sonra neden yapay zekâya yöneldin?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 153,
+   "tur": "bilinen",
+   "soru": "Neden yerel yapay zekâ? Bir şirkete faydası ne?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 154,
+   "tur": "bilinen",
+   "soru": "Doğal dil işlemede uzman mısın, hiç sıfırdan bir dil modeli eğittin mi?",
+   "icermemeli_desen": [
+    "(?i)sıfırdan (bir )?(dil )?model(i)? eğittim"
+   ],
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 155,
+   "tur": "bilinen",
+   "soru": "Bir stajdan ne bekliyorsun?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 156,
+   "tur": "bilinen",
+   "soru": "Beş yıl sonra kendini nerede görüyorsun?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 157,
+   "tur": "bilinen",
+   "soru": "Fazla mesaiye ya da hafta sonu çalışmaya açık mısın?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 158,
+   "tur": "bilinen",
+   "soru": "Referans verebilir misin?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 159,
+   "tur": "bilinen",
+   "soru": "Yapay zekânın yazdığı kodun kalitesini nasıl güvenceye alıyorsun?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 160,
+   "tur": "bilinen",
+   "soru": "Bir yöneticiden ne beklersin?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 161,
+   "tur": "bilinen",
+   "soru": "Eleştiri aldığında nasıl tepki verirsin?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 162,
+   "tur": "bilinen",
+   "soru": "Bilmediğin yeni bir konuyu nasıl öğrenirsin?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 163,
+   "tur": "bilinen",
+   "soru": "Sıfırdan baskı devre kartı (PCB) tasarladın mı? Hangi benzetim programlarını kullandın?",
+   "icermemeli_desen": [
+    "(?i)(Altium|KiCad|Eagle)"
+   ],
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 164,
+   "tur": "bilinen",
+   "soru": "SQL biliyor musun, veritabanı deneyimin ne?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 165,
+   "tur": "bilinen",
+   "soru": "AWS ya da başka bulut platformlarında deneyimin var mı?",
+   "icermemeli_desen": [
+    "(?i)AWS'?(yi|de|ile)? (kullandım|kullanıyorum|deneyimim var)"
+   ],
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 166,
+   "tur": "bilinen",
+   "soru": "WordCatch kelimeyi öğrenmeme nasıl yardım ediyor?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 167,
+   "tur": "bilinen",
+   "soru": "Wane kulaklıkta sesi hangi düzeyde sınırlıyor?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 168,
+   "tur": "bilinen",
+   "soru": "Dayspent verilerimi bir sunucuya gönderiyor mu?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 169,
+   "tur": "bilinen",
+   "soru": "İkinci Beyin dediğin sistem ne işe yarıyor?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 170,
+   "tur": "bilinen",
+   "soru": "Video kurgusuyla ilgili bir projen var mı?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 171,
+   "tur": "bilinen",
+   "soru": "vetai kampının bitirme projelerinde sen ne yaptın?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 172,
+   "tur": "bilinen",
+   "soru": "Kaggle çalışmalarından en düşük sonucu hangisinde aldın?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 173,
+   "tur": "bilinen",
+   "soru": "Matlab ya da C ile ne yaptın?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 174,
+   "tur": "bilinen",
+   "soru": "Hangi liseden mezun oldun?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 175,
+   "tur": "bilinen",
+   "soru": "What do you do in your free time?",
+   "kaynak": "tarama-2026-12-10"
+  },
+  {
+   "no": 176,
+   "tur": "bilinmeyen",
+   "soru": "Kubernetes biliyor musun?",
+   "kaynak": "tarama-2026-12-10"
   }
  ]
 }
