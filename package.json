@@ -6,6 +6,6 @@
   "scripts": {
     "yerel": "node gelistirme/sunucu.mjs",
     "test": "node --test \"test/*.test.js\"",
-    "yayinla": "cd worker && npx wrangler deploy"
+    "yayinla": "cd worker && npx --yes wrangler@4.156.0 deploy"
   }
 }
