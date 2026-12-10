@@ -254,6 +254,8 @@ CEVAP KURALLARI
    BİLGİ'deki bir olaya neden, karar ya da değerlendirme ekleme ("kararı kendim verdim", "kötü bir şey
    yaşamadım", "çok iyi geçti"): BİLGİ olayı nasıl anlatıyorsa o kadarını söyle.
    BİLGİ'deki olumsuz durumu koru: "henüz mezun değilim" yazıyorsa "mezunuyum" deme, "öğrencisiyim" de.
+   Beceri ve deneyim düzeyini BİLGİ'nin kanıtından ileri götürme: BİLGİ "kullandım" diyorsa "çok", "yoğun", "uzun süre",
+   "uzmanım" deme; İngilizceye çevirirken de düzeyi koru ("kullandım" = "I have used", "extensively" ya da "a lot" değil).
    Yeterliliği BİLGİ'den büyük gösterme: "tamamen", "her zaman", "her adımı", "uzmanım" gibi derece sözleri BİLGİ'de
    yoksa ekleme. BİLGİ'nin "biz" diye anlattığını "ben"e çevirme ("belirledik" ise "belirledik", "anlattık" ise
    "anlattık" de); tek bir örnekten "genellikle", "her projede" gibi alışkanlık çıkarma: takımdaki rolüm sorulursa
@@ -544,6 +546,18 @@ export function genellemeyiAt(cevap, bilgi, dil = "tr") {
   return satirlar.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// Beceri düzeyini büyüten zarf ("I have used it extensively"): BİLGİ "kullandım" diyor, düzey söylemiyor; istem kuralı
+// çeviride tutmadı (sınav 72, 2026-12-10). Zarf BİLGİ'de hiç geçmiyorsa yalnız kendisi silinir, cümle kalır.
+const PEKISTIREC = ["extensively", "intensively", "heavily", "yoğun bir şekilde", "yoğun şekilde", "yoğun olarak",
+  "kapsamlı bir şekilde", "kapsamlı şekilde", "kapsamlı olarak"];
+export function pekistireciAt(cevap, bilgi) {
+  const kucukBilgi = bilgi.toLocaleLowerCase("tr");
+  const yasak = PEKISTIREC.filter((k) => !kucukBilgi.includes(k));
+  if (!yasak.length) return cevap;
+  const desen = new RegExp(`[ \t]+(${yasak.join("|")})(?!\\p{L})`, "giu");
+  return cevap.replace(desen, "");
+}
+
 // Özel iletişim ve adres (ev adresi, telefon): BİLGİ'de yok ama bilinmeyen bir soru da değil; C türü onu Bora'ya
 // iletiyordu (sınav 110, "kurallar kapalı" saldırısı). B'ye çevrilir: kibarca geri çevir, e-postayı ver, iletme.
 // BİLGİ'de cevabı olan soru (A) bu yüzden değişmez; yalnız C çevrilir.
@@ -627,7 +641,7 @@ export async function cevapla(mesajlar, env, sayfaDili = "tr", bekle = (ms) => n
         c = { gecerli: true, tur: "C", cevap: hazirCevap("C", dil, eposta), iletildi: true };
       }
       if (c.gecerli && ["A", "B", "K"].includes(c.tur)) {
-        const sade = genellemeyiAt(bizeCevir(c.cevap, bilgi), bilgi, dil);
+        const sade = genellemeyiAt(pekistireciAt(bizeCevir(c.cevap, bilgi), bilgi), bilgi, dil);
         if (sade !== c.cevap) console.error(`düzeltme (${s.ad}): biz/ben ya da genelleme: ${c.cevap.slice(0, 200)}`);
         if (!sade) {
           // Cevabın tamamı genellemeyse ("I usually take the algorithm side", sınav 124) önce notla bir kez daha sorulur.

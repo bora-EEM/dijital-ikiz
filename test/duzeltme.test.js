@@ -3,7 +3,7 @@
 // ikinci deneme. Ağ yok: sağlayıcı sahte fetch'le cevaplar.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bizeCevir, genellemeyiAt, deneyimSorusu, ozelIletisimSorusu, cevapla, hazirCevap } from "../worker/src/ikiz.js";
+import { bizeCevir, genellemeyiAt, pekistireciAt, deneyimSorusu, ozelIletisimSorusu, cevapla, hazirCevap } from "../worker/src/ikiz.js";
 
 const BILGI = "Kampta 50'yi aşkın öğrenciye veri bilimine girişi anlattık. Kamp verdim, kamp verdik. "
   + "Hangi algoritmayla ilerleyeceğimizi belirledik. Yarışmada derece alamadık.";
@@ -45,6 +45,13 @@ test("genelleme: BİLGİ'de olmayan alışkanlık kelimesinin cümlesi atılır,
   assert.equal(genellemeyiAt("Gemini 3.5 Flash-Lite cevap veriyor. Kısa yazarım.", BILGI), "Gemini 3.5 Flash-Lite cevap veriyor. Kısa yazarım.");
   // Kelime BİLGİ'de geçiyorsa (Bora gerçekten öyle anlatıyorsa) cümle kalır.
   assert.equal(genellemeyiAt("Genelde sabah çalışırım.", "Genelde sabah çalışırım."), "Genelde sabah çalışırım.");
+});
+
+test("beceri zarfı: BİLGİ'de olmayan 'extensively' silinir, cümle kalır", () => {
+  assert.equal(pekistireciAt("Python is my strongest language, which I have used extensively in my ML work.", BILGI),
+    "Python is my strongest language, which I have used in my ML work.");
+  assert.equal(pekistireciAt("Python'u yoğun şekilde kullandım.", BILGI), "Python'u kullandım.");
+  assert.equal(pekistireciAt("I used it extensively.", "used it extensively"), "I used it extensively.");
 });
 
 test("soru tanıma: deneyim soran kavram sorusu ve özel iletişim sorusu", () => {
