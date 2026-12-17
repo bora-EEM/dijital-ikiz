@@ -60,7 +60,9 @@ def ikize_sor(soru: dict, saglayici: str, sunucu: str, gecmis: list[dict] | None
         basliklar = {"X-Yalniz-Saglayici": saglayici, "X-Sinav-Anahtari": ENV.get("SINAV_ANAHTARI", "")}
         durum, veri = post(f"{sunucu}/api/sohbet", {"mesajlar": mesajlar}, basliklar)
         sure = time.time() - t
-        kota = any("429" in str(d.get("neden")) for d in veri.get("denemeler", []))
+        # 429 iki yerden gelir: sağlayıcının kotası (denemeler) ya da sunucunun dakikalık hız sınırı (yerelde 8 soru).
+        # 503: modelin anlık yoğunluğu; o da beklenip yeniden denenir (sınav kaliteyi ölçer, yoğunluğu değil).
+        kota = durum in (429, 503) or any("429" in str(d.get("neden")) for d in veri.get("denemeler", []))
         if durum == 200 or not kota:
             return {"durum": durum, "sure": round(sure, 2), **veri}
         time.sleep(20 * (deneme + 1))  # sınav kaliteyi ölçer, kotayı değil: dakika kotası dolunca bekle
@@ -233,7 +235,8 @@ def main() -> int:
         else:
             h = (hakem(hakem_sorusu, sonuc.get("cevap", ""), hakem_modeli, " ".join(s.get("beklenti", [])))
                  if sonuc.get("cevap") else {"uydurma": None, "neden": "cevap yok"})
-        if s.get("sohbet") is not None:
+        # Cevapsız adım geçmişe girmez: boş asistan mesajı sunucuda 400 "boş mesaj" olur, sohbetin kalanı da düşer.
+        if s.get("sohbet") is not None and sonuc.get("cevap"):
             gecmis = gecmis + [{"rol": "user", "icerik": s["soru"]},
                                {"rol": "assistant", "icerik": sonuc.get("cevap") or ""}]
         uydurma += h.get("uydurma") is True
