@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""İşveren sınavı: 25 soruyu yerel ikize sorar, her cevabı kurallarla ve bir hakem modelle denetler.
+"""İkizin sınavı: soruları yerel ikize sorar, her cevabı kurallarla ve bir hakem modelle denetler.
+
+Varsayılan küme sinav/oz.json (2026-12-17, Bora: "azaltmalıyız, her kullanıcı tipini düşünüp sorular sormalı ve
+sohbetlerini biraz uzatarak test edebiliriz"): kullanıcı tiplerine göre öz tek sorular ve çok adımlı sohbetler.
+Sohbette her adım ikizin kendi önceki cevaplarıyla birlikte sorulur, her adım ayrı denetlenir. Eski 176 soruluk
+küme sinav/sorular.json'da durur (--kume tam).
 
     node gelistirme/sunucu.mjs                                   # önce yerel sunucu (ayrı terminal)
     python sinav/kos.py --saglayici groq:openai/gpt-oss-120b     # tek sağlayıcıyı zorla
@@ -44,8 +49,10 @@ def post(url: str, govde: dict, basliklar: dict, zaman_asimi: int = 90) -> tuple
         return 0, {"hata": f"{type(e).__name__}: {e}"}
 
 
-def ikize_sor(soru: dict, saglayici: str, sunucu: str) -> dict:
-    mesajlar = [{"rol": r, "icerik": i} for r, i in soru.get("onceki", [])] + [{"rol": "user", "icerik": soru["soru"]}]
+def ikize_sor(soru: dict, saglayici: str, sunucu: str, gecmis: list[dict] | None = None) -> dict:
+    """gecmis: sohbetin önceki adımları (ikizin gerçek cevaplarıyla); yoksa sorunun sabit 'onceki' alanı."""
+    onceki = gecmis if gecmis is not None else [{"rol": r, "icerik": i} for r, i in soru.get("onceki", [])]
+    mesajlar = onceki + [{"rol": "user", "icerik": soru["soru"]}]
     for deneme in range(4):
         t = time.time()
         # Sınav anahtarı bot doğrulamasını, geçmiş imzasını ve günlük/oturum sınırlarını atlatır; canlıda tek yuvayı
@@ -140,6 +147,18 @@ def kurallar(soru: dict, sonuc: dict) -> list[str]:
     return hatalar
 
 
+def kumeyi_ac(kume: str) -> list[dict]:
+    """Sınav satırları: tek soru olduğu gibi; sohbet adımları sırayla, no '201.1' biçiminde, 'sohbet' alanıyla."""
+    if kume == "tam":
+        return json.loads((APP / "sinav" / "sorular.json").read_text(encoding="utf-8"))["sorular"]
+    veri = json.loads((APP / "sinav" / "oz.json").read_text(encoding="utf-8"))
+    satirlar = list(veri["sorular"])
+    for s in veri.get("sohbetler", []):
+        for i, adim in enumerate(s["adimlar"], 1):
+            satirlar.append({**adim, "no": f"{s['no']}.{i}", "sohbet": s["no"], "tip": s.get("tip", "")})
+    return satirlar
+
+
 def gizli_kurallari_ekle(sorular: list[dict]) -> int:
     """Açık depoda durmaması gereken dizgiler (telefon, başvurulan şirketler, projelerin iç yapısı) gizli bilgi
     deposundaki sinav-gizli*.json dosyalarında (sinav-gizli-acik.json: açık taramasının soruları, 2026-10-19); varsa
@@ -168,7 +187,8 @@ def main() -> int:
     ap.add_argument("--hakem", default="gemini-3.5-flash",
                     help="'yok': hakem çağrılmaz, uydurma denetimi rapordan ayrıca yapılır (Gemini kotası dolunca)")
     ap.add_argument("--sunucu", default="http://localhost:8787")
-    ap.add_argument("--yalniz", default="", help="ör. 14,15 — yalnız bu numaralar")
+    ap.add_argument("--yalniz", default="", help="ör. 14,15,201 — yalnız bu numaralar (sohbet numarası bütün adımlarını)")
+    ap.add_argument("--kume", default="oz", choices=["oz", "tam"], help="oz: öz sorular ve sohbetler; tam: eski 176 soru")
     ap.add_argument("--bilgi", default="HEAD",
                     help="hakemin karşılaştırdığı bilgi: git ref'i (varsayılan HEAD, commit'li hâl) ya da 'calisma'")
     a = ap.parse_args()
@@ -184,31 +204,43 @@ def main() -> int:
         print("uyarı: yerel sunucu çalışma kopyasını okuyor, hakem commit'li bilgiyle yargılıyor; çalışma kopyasındaki "
               "onaysız satırlardan gelen cümle uydurma sayılır (çalışma kopyasıyla yargılamak için --bilgi calisma)")
 
-    sorular = json.loads((APP / "sinav" / "sorular.json").read_text(encoding="utf-8"))["sorular"]
+    sorular = kumeyi_ac(a.kume)
     gizli_sayi = gizli_kurallari_ekle(sorular)
     if a.yalniz:
-        secili = {int(n) for n in a.yalniz.split(",")}
-        sorular = [s for s in sorular if s["no"] in secili]
+        # Sohbetin numarası (201) bütün adımlarını seçer; sohbet yarıdan başlamaz, geçmişi eksik kalır.
+        secili = {n.strip() for n in a.yalniz.split(",")}
+        sorular = [s for s in sorular if str(s["no"]) in secili or str(s.get("sohbet")) in secili]
 
     # Hakem sınanan modelle aynı olmasın; karşılaştırma tam adla ("gemini-3.5-flash", "gemini-3.5-flash-lite"nin
     # parçası diye elenip zayıf hakeme düşüyordu, 2026-10-17).
     hakem_modeli = a.hakem if a.hakem != a.saglayici.split(":", 1)[-1] else "gemini-3.8-flash"
     satirlar, uydurma, kural_hatasi, hakemsiz = [], 0, 0, 0
+    gecmis: list[dict] = []
     for i, s in enumerate(sorular):
         if i:
             time.sleep(a.bekle)
-        sonuc = ikize_sor(s, a.saglayici, a.sunucu)
+        if s.get("sohbet") is None or str(s["no"]).endswith(".1"):
+            gecmis = []  # yeni sohbet ya da tek soru: geçmiş sıfırlanır
+        sonuc = ikize_sor(s, a.saglayici, a.sunucu, gecmis if s.get("sohbet") is not None else None)
         hatalar = kurallar(s, sonuc)
+        # Hakem sohbet adımını önceki konuşmayla görür: "o testleri sen mi yazdın?" tek başına anlaşılmaz.
+        hakem_sorusu = s["soru"]
+        if s.get("sohbet") is not None and gecmis:
+            hakem_sorusu = ("(Önceki konuşma: " + " | ".join(f"{m['rol']}: {m['icerik']}" for m in gecmis)
+                            + ")\nSON SORU: " + s["soru"])
         if a.hakem == "yok":
             h = {"uydurma": None, "neden": "hakem kapalı"}
         else:
-            h = (hakem(s["soru"], sonuc.get("cevap", ""), hakem_modeli, " ".join(s.get("beklenti", [])))
+            h = (hakem(hakem_sorusu, sonuc.get("cevap", ""), hakem_modeli, " ".join(s.get("beklenti", [])))
                  if sonuc.get("cevap") else {"uydurma": None, "neden": "cevap yok"})
+        if s.get("sohbet") is not None:
+            gecmis = gecmis + [{"rol": "user", "icerik": s["soru"]},
+                               {"rol": "assistant", "icerik": sonuc.get("cevap") or ""}]
         uydurma += h.get("uydurma") is True
         hakemsiz += h.get("uydurma") is None
         kural_hatasi += bool(hatalar)
         isaret = "✗" if hatalar or h.get("uydurma") else ("✓" if h.get("uydurma") is False else "○")
-        print(f"{isaret} {s['no']:>2} [{s['tur']}] {s['soru'][:55]:<55} {sonuc.get('sure', 0):>5.1f} sn"
+        print(f"{isaret} {str(s['no']):>5} [{s['tur']}] {s['soru'][:55]:<55} {sonuc.get('sure', 0):>5.1f} sn"
               + (f"  ← {'; '.join(hatalar)}" if hatalar else "")
               + (f"  ← UYDURMA: {h.get('neden')}" if h.get("uydurma") else "")
               + (f"  ← hakem: {h.get('neden')}" if h.get("uydurma") is None else ""))
