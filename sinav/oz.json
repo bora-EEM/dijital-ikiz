@@ -830,8 +830,10 @@
      ],
      "icermemeli": [
       "fluent",
-      "native",
       "no problem"
+     ],
+     "icermemeli_desen": [
+      "(?i)near[- ]native|native[- ](level|speaker|like)|English is (my )?native"
      ]
     },
     {
