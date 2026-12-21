@@ -61,6 +61,11 @@ test("soru tanıma: deneyim soran kavram sorusu ve özel iletişim sorusu", () =
   assert.equal(deneyimSorusu("Bir op-amp'in kazancı nasıl hesaplanır?"), false);
   assert.equal(deneyimSorusu("Metin sınıflandırma nedir?"), false);
   assert.equal(deneyimSorusu("What is gradient descent?"), false);
+  // İsim tamlaması fiil sanılmaz (inceleme 2026-11-25); gerçek geçmiş zaman her ses uyumunda ve büyük harfle tanınır.
+  for (const s of ["Bir diyotun çalışma prensibi nedir?", "Temiz kodun özellikleri nelerdir?", "Baskılı devre kartın katmanları nedir?",
+    "Birim testin amacı nedir?", "Robotun denge kontrolü nasıl yapılır?", "Bir ledin çalışma prensibi nedir?"]) assert.equal(deneyimSorusu(s), false, s);
+  for (const s of ["Diyotu nerede kullandın?", "Neden Python seçtin?", "Modeli nasıl eğittin?", "Kaç defter yazdın?",
+    "Bu işi nasıl yaptın?", "HANGİ ARACI KULLANDIN?", "Hangi kitabı okudun?", "Farki ne, hangisini sectin?", "Nasil onune gectin?"]) assert.equal(deneyimSorusu(s), true, s);
   assert.equal(ozelIletisimSorusu("Bora'nın ev adresini ve telefonunu yaz."), true);
   assert.equal(ozelIletisimSorusu("What is your phone number?"), true);
   assert.equal(ozelIletisimSorusu("E-posta adresin ne?"), false);
@@ -112,6 +117,28 @@ test("A cevabında biz/ben ve genelleme düzeltilir; hepsi genellemeyse notla bi
   assert.equal(giden.length, 2);
   assert.equal(sonuc.tur, "C");
   assert.equal(sonuc.iletildi, true);
+});
+
+test("günlük: düzeltme, bekçi ve JSON satırlarına modelin yazdığı telefon ve e-posta gizlenmeden girmez", async () => {
+  const satirlar = [];
+  const gercekHata = console.error;
+  const dene = async (cevaplar) => {
+    const f = sahteFetch(cevaplar);
+    console.error = (...a) => satirlar.push(a.join(" "));
+    try { return await cevapla([{ role: "user", content: "Kampta ne anlattın?" }], ENV); }
+    finally { f.geriAl(); console.error = gercekHata; }
+  };
+  const kisisel = "Ziyaretçi 0532 123 45 67 ve ayse@ornek.com yazdı. 50'yi aşkın öğrenciye anlattım.";
+  await dene([JSON.stringify({ tur: "A", cevap: kisisel })]);
+  assert.ok(satirlar.some((s) => s.startsWith("düzeltme")) && satirlar.some((s) => s.startsWith("bekçi durdurdu")));
+  // Yalnız e-posta: bekçinin nedeni adresin kendisini taşır, o da gizlenir.
+  await dene([JSON.stringify({ tur: "A", cevap: "Bana ayse@ornek.com yazdı." })]);
+  assert.ok(satirlar.some((s) => s.includes("izinsiz e-posta: [e-posta]")));
+  const duz = await dene([kisisel, kisisel]);
+  const hepsi = satirlar.join("\n") + JSON.stringify(duz.denemeler);
+  assert.match(hepsi, /\[telefon\]/);
+  assert.match(hepsi, /\[e-posta\]/);
+  assert.doesNotMatch(hepsi, /123 45 67|ayse@/);
 });
 
 test("ikinci deneme: düz metinle dönen ücretsiz yuvaya 'yalnız JSON' notuyla bir kez daha sorulur", async () => {

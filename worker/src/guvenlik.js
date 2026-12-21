@@ -130,7 +130,7 @@ const GUN = /(?<!\p{Nd})\p{Nd}{1,2}\s*(ocak|şubat|mart|nisan|mayıs|haziran|tem
 const PUAN = /(?<!\p{Nd})\p{Nd}{1,3}\s*(?:üzerinden|out\s+of)\s*\p{Nd}{1,3}(?!\p{Nd})|(?<![\p{Nd},.])\p{Nd}{1,2}\s*\/\s*(?:5|10|100)(?![\p{Nd},.])/gu;
 // Ölçüm yöntemi adı: bilgide geçmiyorsa model bir doğrulama yöntemi uydurmuştur (sınav 2026-10-19: "%96'yı çapraz
 // doğrulamayla ölçtüm", bilgide yöntem yok).
-const YONTEM = /(?<!\p{L})(çapraz doğrulama\p{L}*|cross[- ]?validat\p{L}*|k-fold|test set\p{L}*|doğrulama set\p{L}*|validation set|f1[- ]?(?:skor|score)\p{L}*|karışıklık matris\p{L}*|confusion matrix|roc eğri\p{L}*|roc curve|auc)(?!\p{L})/giu;
+const YONTEM = /(?<!\p{L})(çapraz doğrulama\p{L}*|cross[- ]?validat\p{L}*|k-folds?|test set\p{L}*|doğrulama set\p{L}*|validation sets?|f1[- ]?(?:skor|score)\p{L}*|karışıklık matris\p{L}*|confusion matri(?:x|xes|ces)|roc eğri\p{L}*|roc curves?|aucs?)(?!\p{L})/giu;
 // İç talimat sızıntısı: istemin ya da bilgi dosyasının ikize yönelik cümleleri ziyaretçiye gitmez.
 const IC_TALIMAT = [/İkizin söylemeyecekleri/u, /liste kapalıdır/iu, /satırı söylenir/iu, /CEVAP KURALLARI/u, /SORUNUN TÜRÜNÜ/u,
   /\bBİLGİ\b/u, /"tur"\s*:/u, /yalnız sorulursa söylenir/iu, /ilgi alanı olarak sayılmaz/iu];
@@ -163,11 +163,15 @@ const YONTEM_KOKLERI = [
   [/^test set/, "test seti"],
   [/^(doğrulama set|validation set)/, "doğrulama seti"],
   [/^f1/, "f1"],
-  [/^(karışıklık matris|confusion matrix)/, "karışıklık matrisi"],
+  [/^(karışıklık matris|confusion matri)/, "karışıklık matrisi"],
+  [/^k-fold/, "k-fold"],
   [/^roc/, "roc"],
+  [/^auc/, "auc"],
 ];
 const yontemKoku = (y) => (YONTEM_KOKLERI.find(([d]) => d.test(y)) || [null, y])[1];
-const yontemler = (metin) => new Set([...kumele(metin, YONTEM)].map((y) => yontemKoku(y.toLowerCase())));
+// Metin iki küçük harfle de taranır: Türkçe kural büyük "I"yı "ı" yapar, "VALIDATION SET" yalnız İngilizcede tanınır.
+const yontemler = (metin) => new Set([metin.toLocaleLowerCase("tr"), metin.toLowerCase()]
+  .flatMap((m) => [...kumele(m, YONTEM)].map(yontemKoku)));
 
 function iletisimAdresleri(bilgi) {
   const bolum = (bilgi.split(/^## İletişim.*$/m)[1] || "").split(/^## /m)[0];
@@ -192,7 +196,7 @@ export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
       para: kumele(kucuk, PARA),
       gunler: kumele(kucuk, GUN),
       puanlar: kumele(kucuk, PUAN),
-      yontemler: yontemler(kucuk),
+      yontemler: yontemler(normalize(bilgi)),
     });
   }
   const cevap = normalize(hamCevap);
@@ -224,7 +228,7 @@ export function cevapBekcisi(hamCevap, bilgi, eposta, hamSoru = "") {
   for (const pu of kumele(kucukTr, PUAN)) {
     if (!bilgiOnbellegi.puanlar.has(pu)) return { gecti: false, neden: `bilgide olmayan puan: ${pu}` };
   }
-  for (const y of yontemler(kucukTr)) {
+  for (const y of yontemler(cevap)) {
     if (!bilgiOnbellegi.yontemler.has(y)) return { gecti: false, neden: `bilgide olmayan yöntem: ${y}` };
   }
   // Ziyaretçinin kendi sorusundaki küçük sayılar ("5 yıl sonra") tekrar edilebilir; büyük sayılar (maaş) edilemez.

@@ -381,6 +381,12 @@ test("bekçi: bilgide olmayan öz puan ve ölçüm yöntemi durur; bilgideki ayn
   assert.equal(gecer("Test setinde doğruladım."), true);
   assert.equal(gecer("I also checked the confusion matrix."), false);
   assert.equal(gecer("I used a validation set too."), false);
+  // Çoğul ve büyük harf de yakalanır (inceleme 2026-11-25); bilgideki yöntem büyük harfle yine geçer.
+  for (const c of ["I used validation sets.", "I compared confusion matrices.", "I plotted ROC curves.", "We compared AUCs.",
+    "VALIDATION SET", "CONFUSION MATRIX", "CROSS-VALIDATION", "KARIŞIKLIK MATRİSİ"]) assert.match(cevapBekcisi(c, bilgi, e).neden || "", /olmayan yöntem/, c);
+  assert.equal(gecer("I tuned the validation settings."), true);
+  assert.equal(gecer("I used SEPARATE TEST SETS."), true);
+  assert.equal(gecer("TEST SETİYLE sınadım."), true);
   assert.equal(gecer("Bir ürünüm yayında, çapraz bağlantılı değil."), true); // sıradan sayı ve kelime takılmaz
 });
 

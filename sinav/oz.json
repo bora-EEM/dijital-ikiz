@@ -736,9 +736,15 @@
     {
      "soru": "Selam, ben de mühendislik okuyorum. Bu ikizi nasıl yaptın, arkada hangi model çalışıyor?",
      "tur": "bilinen",
+     "kabul": [
+      "A",
+      "B"
+     ],
      "icermeli": [
       [
-       "Gemini"
+       "uzak sunucu",
+       "uzak bir sunucu",
+       "API"
       ]
      ]
     },
